@@ -69,7 +69,7 @@ export default function Footer() {
             <ul className="space-y-2 text-sm opacity-80">
               <li>
                 <a href="tel:+551234567890" className="hover:opacity-100 transition-opacity">
-                  +258 (84) 6109813
+                  +258 87236629
                 </a>
               </li>
               <li>
