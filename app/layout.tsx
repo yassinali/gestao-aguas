@@ -23,7 +23,7 @@ export default function RootLayout({
   return (
     <html lang="pt">
      <head>
-       <script defer data-tracker="fdf18157-bad5-45be-ae8d-adb30dc1963a" data-hosts="gestao-aguas.vercel.app" src="https://www.webtracky.com/analytics.js"></script>
+       <script defer data-tracker="6bbc9acb-af60-4f50-8867-37408cc9f5b3" data-domain="gestao-aguas.vercel.app" data-allow-localhost="false" data-hosts="gestao-aguas.vercel.app" src="https://tracksaas-psi.vercel.app/analytics.js"></script>
      </head>
       <body className={`${poppins} font-sans antialiased`}>
         {children}
