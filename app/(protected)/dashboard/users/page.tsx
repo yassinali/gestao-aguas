@@ -202,22 +202,24 @@ export default function UsersPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editData),
       });
+      const data = await response.json();
 
-      if (response.ok) {
-        setUsers(
-          users.map((u) =>
-            u.id === editingUser.id ? { ...u, ...editData } : u
-          )
-        );
-
-        toast("Utilizador actualizado com sucesso");
-        setIsEditDialogOpen(false);
-      } else {
-        throw new Error("Falha ao editar utilizador");
+      if (!response.ok) {
+        throw new Error(data.error || "Falha ao editar utilizador");
       }
+
+      setUsers(
+        users.map((user) =>
+          user.id === editingUser.id ? { ...user, ...data.user } : user
+        )
+      );
+      toast("Utilizador actualizado com sucesso");
+      setIsEditDialogOpen(false);
     } catch (error) {
       console.error("Erro ao editar utilizador:", error);
-      toast("Falha ao editar utilizador");
+      toast(
+        error instanceof Error ? error.message : "Falha ao editar utilizador"
+      );
     }
 
     setIsUpdating(false);
@@ -235,6 +237,7 @@ export default function UsersPage() {
   };
 
   const adminCount = users.filter((user) => user.role === "ADMIN").length;
+  const isEditingOwnAccount = editingUser?.id === session?.user.id;
 
   return (
     <div className="p-8 space-y-6">
@@ -352,7 +355,9 @@ export default function UsersPage() {
             <DialogHeader>
               <DialogTitle>Editar Utilizador</DialogTitle>
               <DialogDescription>
-                Atualizar dados do utilizador
+                {isEditingOwnAccount
+                  ? "Na sua conta, só pode alterar o nome. O e-mail e a função não podem ser alterados."
+                  : "Atualizar dados do utilizador"}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -372,6 +377,7 @@ export default function UsersPage() {
                   type="email"
                   required
                   value={editData.email}
+                  disabled={isEditingOwnAccount}
                   onChange={(e) =>
                     setEditData({ ...editData, email: e.target.value })
                   }
@@ -382,6 +388,7 @@ export default function UsersPage() {
                 <Label>Função</Label>
                 <Select
                   value={editData.role}
+                  disabled={isEditingOwnAccount}
                   onValueChange={(value: any) =>
                     setEditData({ ...editData, role: value })
                   }

@@ -49,9 +49,21 @@ export async function PUT(
       async (transaction) => {
         const existingUser = await transaction.user.findFirst({
           where: { id, companyId },
-          select: { id: true, role: true },
+          select: { id: true, email: true, role: true },
         })
         if (!existingUser) return { error: "User not found", status: 404 }
+
+        const isEditingOwnAccount = existingUser.id === session.user.id
+        if (
+          isEditingOwnAccount &&
+          (email !== normalizeEmail(existingUser.email) ||
+            role !== existingUser.role)
+        ) {
+          return {
+            error: "Na sua própria conta, só pode alterar o nome. O e-mail e a função não podem ser alterados.",
+            status: 403,
+          }
+        }
 
         if (existingUser.role === "ADMIN" && role !== "ADMIN") {
           const adminCount = await transaction.user.count({
@@ -67,7 +79,7 @@ export async function PUT(
 
         const user = await transaction.user.update({
           where: { id: existingUser.id },
-          data: { name, email, role },
+          data: isEditingOwnAccount ? { name } : { name, email, role },
         })
         return { user }
       },
