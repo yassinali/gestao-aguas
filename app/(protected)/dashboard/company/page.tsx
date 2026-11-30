@@ -102,16 +102,23 @@ export default function CompanyPage() {
       toast("Introduza um endereço de e-mail válido");
       return;
     }
-    if (!isValidMozambiqueTaxId(settings.taxId)) {
+    const taxIdUnchanged = originalSettings?.taxId === settings.taxId;
+    if (!isValidMozambiqueTaxId(settings.taxId) && !taxIdUnchanged) {
       toast(MOZAMBIQUE_TAX_ID_ERROR);
       return;
     }
-    if (!isValidMozambiquePhone(settings.phone)) {
+    const phoneUnchanged = originalSettings?.phone === settings.phone;
+    if (!isValidMozambiquePhone(settings.phone) && !phoneUnchanged) {
       toast(MOZAMBIQUE_PHONE_ERROR);
       return;
     }
 
+    const bankTransferSettingsChanged =
+      settings.acceptBankTransfer !== originalSettings?.acceptBankTransfer ||
+      settings.bankName !== originalSettings?.bankName ||
+      settings.bankAccount !== originalSettings?.bankAccount;
     if (
+      bankTransferSettingsChanged &&
       settings.acceptBankTransfer &&
       (!settings.bankName || !settings.bankAccount)
     ) {

@@ -58,11 +58,13 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
     if (isSuperAdmin) {
       return [
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
-        ...adminItems.map((item) => {
-          if (item.href === "/dashboard/my-invoices") return { ...item, label: "Facturas da empresa" }
-          if (item.href === "/dashboard/my-meters") return { ...item, label: "Contadores da empresa" }
-          return item
-        }),
+        ...adminItems
+          .filter((item) => item.href !== "/dashboard/tickets")
+          .map((item) => {
+            if (item.href === "/dashboard/my-invoices") return { ...item, label: "Facturas da empresa" }
+            if (item.href === "/dashboard/my-meters") return { ...item, label: "Contadores da empresa" }
+            return item
+          }),
         { href: "/dashboard/tickets", label: "Gestão de tickets", icon: LifeBuoy },
       ]
     }

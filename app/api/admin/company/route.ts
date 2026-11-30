@@ -76,6 +76,30 @@ export async function PUT(request: Request) {
     const isSuperAdmin = isSuperAdminEmail(session.user.email)
 
     const body = await request.json()
+    const currentCompany = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        taxId: true,
+        phone: true,
+        contactInvalidSince: true,
+        acceptBankTransfer: true,
+        bankName: true,
+        bankAccount: true,
+      },
+    })
+    const hasInvalidCurrentContact = Boolean(
+      currentCompany &&
+        (!isValidMozambiqueTaxId(currentCompany.taxId) ||
+          !isValidMozambiquePhone(currentCompany.phone)),
+    )
+    const preservedInvalidContact =
+      hasInvalidCurrentContact &&
+        currentCompany &&
+        body.taxId === currentCompany.taxId &&
+        body.phone === currentCompany.phone
+        ? currentCompany
+        : null
+    const unchangedInvalidContact = Boolean(preservedInvalidContact)
 
     // Validation
     if (!body.name || !body.taxId || !body.email || !body.phone) {
@@ -85,17 +109,22 @@ export async function PUT(request: Request) {
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 })
     }
-    if (!isValidMozambiqueTaxId(body.taxId)) {
+    if (unchangedInvalidContact && !isSuperAdmin) {
+      return NextResponse.json(
+        {
+          error: "Corrija o NUIT e o telefone da empresa antes de continuar.",
+          code: "CONTACT_CORRECTION_REQUIRED",
+        },
+        { status: 403 },
+      )
+    }
+    if (!unchangedInvalidContact && !isValidMozambiqueTaxId(body.taxId)) {
       return NextResponse.json({ error: MOZAMBIQUE_TAX_ID_ERROR }, { status: 400 })
     }
-    if (!isValidMozambiquePhone(body.phone)) {
+    if (!unchangedInvalidContact && !isValidMozambiquePhone(body.phone)) {
       return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 })
     }
 
-    const currentCompany = await prisma.company.findUnique({
-      where: { id: companyId },
-      select: { taxId: true, phone: true, contactInvalidSince: true },
-    })
     const isCorrectingContact = Boolean(
       currentCompany &&
         (currentCompany.contactInvalidSince ||
@@ -117,7 +146,16 @@ export async function PUT(request: Request) {
       return NextResponse.json({ company, contactOnly: true })
     }
 
-    if (body.acceptBankTransfer && (!body.bankName || !body.bankAccount)) {
+    const bankTransferSettingsChanged =
+      currentCompany &&
+      (body.acceptBankTransfer !== currentCompany.acceptBankTransfer ||
+        body.bankName !== currentCompany.bankName ||
+        body.bankAccount !== currentCompany.bankAccount)
+    if (
+      bankTransferSettingsChanged &&
+      body.acceptBankTransfer &&
+      (!body.bankName || !body.bankAccount)
+    ) {
       return NextResponse.json({ error: "Bank details required for bank transfers" }, { status: 400 })
     }
 
@@ -144,10 +182,12 @@ export async function PUT(request: Request) {
       where: { id: companyId },
       data: {
         name: body.name,
-        taxId: body.taxId.trim(),
+        taxId: preservedInvalidContact ? preservedInvalidContact.taxId : body.taxId.trim(),
         email,
-        phone: body.phone.trim(),
-        contactInvalidSince: null,
+        phone: preservedInvalidContact ? preservedInvalidContact.phone : body.phone.trim(),
+        contactInvalidSince: preservedInvalidContact
+          ? preservedInvalidContact.contactInvalidSince
+          : null,
         address: body.address,
         city: body.city,
         province: body.province,
