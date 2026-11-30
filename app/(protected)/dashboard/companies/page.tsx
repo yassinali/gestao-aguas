@@ -1,20 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { 
-  Search, 
-  Building2, 
-  Mail, 
-  Phone, 
-  Calendar, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Clock, 
-  Loader2 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Search,
+  Building2,
+  Mail,
+  Phone,
+  Calendar,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Loader2,
 } from "lucide-react";
 
 type Company = {
@@ -25,25 +33,31 @@ type Company = {
   createdAt: string;
   planExpiresAt: string | null;
   active: boolean;
-  trialEndsAt?: string | null; // Adicionado para lidar com o teste de 15 dias de image_3.png
+  trialEndsAt?: string | null;
 };
 
 export default function CompaniesPage() {
   const [companies, setCompanies] = useState<Company[] | null>(null);
-  const [planDurationDays, setPlanDurationDays] = useState<number | null>(null);
+  const [planDurationDays, setPlanDurationDays] = useState<number>(30);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [savingCompanyId, setSavingCompanyId] = useState<string | null>(null);
+  const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
 
   const loadCompanies = useCallback(async () => {
     try {
       setLoading(true);
+      setError("");
       const response = await fetch("/api/super-admin/companies");
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível carregar as empresas.");
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível carregar as empresas.");
+      }
       setCompanies(result.companies);
-      setPlanDurationDays(result.planDurationDays || 30);
+      if (typeof result.planDurationDays === "number") {
+        setPlanDurationDays(result.planDurationDays);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Erro desconhecido.");
     } finally {
@@ -55,32 +69,41 @@ export default function CompaniesPage() {
     loadCompanies();
   }, [loadCompanies]);
 
-  async function confirmPayment(company: Company) {
-    const confirmAction = window.confirm(
-      `Deseja mesmo confirmar o pagamento e renovar o plano da ${company.name} por mais ${planDurationDays} dias?`
-    );
-    if (!confirmAction) return;
+  async function handleConfirmPayment() {
+    if (!selectedCompany) return;
 
+    const companyToUpdate = selectedCompany;
     setError("");
-    setSavingCompanyId(company.id);
+    setSavingCompanyId(companyToUpdate.id);
+
     try {
       const response = await fetch("/api/super-admin/companies", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId: company.id }),
+        body: JSON.stringify({ companyId: companyToUpdate.id }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível activar o plano.");
-      
-      setCompanies((currentCompanies) =>
-        currentCompanies?.map((currentCompany) =>
-          currentCompany.id === company.id
-            ? { ...currentCompany, active: true, planExpiresAt: result.company.paidUntil }
-            : currentCompany,
-        ) ?? null,
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível activar o plano.");
+      }
+
+      setCompanies(
+        (currentCompanies) =>
+          currentCompanies?.map((currentCompany) =>
+            currentCompany.id === companyToUpdate.id
+              ? {
+                  ...currentCompany,
+                  active: true,
+                  planExpiresAt: result.company?.paidUntil ?? currentCompany.planExpiresAt,
+                }
+              : currentCompany,
+          ) ?? null,
       );
+      setSelectedCompany(null);
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Não foi possível activar o plano.");
+      setError(
+        saveError instanceof Error ? saveError.message : "Não foi possível activar o plano.",
+      );
     } finally {
       setSavingCompanyId(null);
     }
@@ -88,10 +111,14 @@ export default function CompaniesPage() {
 
   const filteredCompanies = useMemo(() => {
     if (!companies) return [];
-    return companies.filter((company) =>
-      company.name.toLowerCase().includes(search.toLowerCase()) ||
-      company.email.toLowerCase().includes(search.toLowerCase()) ||
-      company.phone.includes(search)
+    const term = search.trim().toLowerCase();
+    if (!term) return companies;
+
+    return companies.filter(
+      (company) =>
+        company.name.toLowerCase().includes(term) ||
+        company.email.toLowerCase().includes(term) ||
+        company.phone.toLowerCase().includes(term),
     );
   }, [companies, search]);
 
@@ -99,7 +126,7 @@ export default function CompaniesPage() {
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Empresas e Planos</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Empresas e planos</h1>
           <p className="mt-2 text-neutral-500">
             Consulte todas as empresas registadas e active ou renove o plano após confirmar o pagamento.
           </p>
@@ -107,20 +134,22 @@ export default function CompaniesPage() {
       </div>
 
       {error && (
-        <div role="alert" className="flex items-center gap-2 rounded-lg bg-red-50 p-4 text-sm text-red-800">
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg bg-red-50 p-4 text-sm text-red-800"
+        >
           <AlertTriangle className="h-5 w-5 flex-shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Pesquisa Rápida */}
       <div className="relative flex items-center">
         <Search className="absolute left-3 h-4 w-4 text-neutral-400" />
         <Input
           placeholder="Pesquisar por empresa, e-mail ou telefone..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="pl-9 max-w-md"
+          className="max-w-md pl-9"
         />
       </div>
 
@@ -134,7 +163,7 @@ export default function CompaniesPage() {
       {!loading && filteredCompanies.length === 0 && (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center text-neutral-500">
-            <Building2 className="h-10 w-10 text-neutral-300 mb-2" />
+            <Building2 className="mb-2 h-10 w-10 text-neutral-300" />
             <p>Nenhuma empresa encontrada.</p>
           </CardContent>
         </Card>
@@ -145,16 +174,20 @@ export default function CompaniesPage() {
           <p className="text-sm font-medium text-neutral-600">
             {filteredCompanies.length} de {companies?.length} empresa(s) registada(s)
           </p>
-          
+
           <div className="grid gap-4">
             {filteredCompanies.map((company) => {
-              const isTrial = !company.active && company.trialEndsAt && new Date(company.trialEndsAt) > new Date();
-              
+              const isTrial =
+                !company.active &&
+                Boolean(company.trialEndsAt) &&
+                new Date(company.trialEndsAt as string) > new Date();
+              const isSavingThis = savingCompanyId === company.id;
+
               return (
                 <Card key={company.id} className="transition-all hover:border-neutral-300">
-                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pb-4">
+                  <CardHeader className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
-                      <CardTitle className="text-xl flex items-center gap-2">
+                      <CardTitle className="flex items-center gap-2 text-xl">
                         <Building2 className="h-5 w-5 text-neutral-400" />
                         {company.name}
                       </CardTitle>
@@ -163,28 +196,31 @@ export default function CompaniesPage() {
                         Registada em {new Date(company.createdAt).toLocaleDateString("pt-MZ")}
                       </CardDescription>
                     </div>
-                    
+
                     <div className="flex flex-wrap gap-2">
                       {company.active ? (
-                        <Badge className="bg-emerald-100 hover:bg-emerald-100 text-emerald-800 border-emerald-200">
+                        <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
                           <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
                           Plano activo
                         </Badge>
                       ) : isTrial ? (
-                        <Badge className="bg-blue-100 hover:bg-blue-100 text-blue-800 border-blue-200">
+                        <Badge className="border-blue-200 bg-blue-100 text-blue-800 hover:bg-blue-100">
                           <Clock className="mr-1 h-3.5 w-3.5" />
                           Período de teste
                         </Badge>
                       ) : (
-                        <Badge variant="destructive" className="bg-amber-100 hover:bg-amber-100 text-amber-800 border-amber-200">
+                        <Badge
+                          variant="destructive"
+                          className="border-amber-200 bg-amber-100 text-amber-800 hover:bg-amber-100"
+                        >
                           <AlertTriangle className="mr-1 h-3.5 w-3.5" />
                           Plano expirado
                         </Badge>
                       )}
                     </div>
                   </CardHeader>
-                  
-                  <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pt-0">
+
+                  <CardContent className="flex flex-col gap-4 pt-0 sm:flex-row sm:items-end sm:justify-between">
                     <div className="space-y-2 text-sm text-neutral-600">
                       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
                         <span className="flex items-center gap-1">
@@ -196,24 +232,24 @@ export default function CompaniesPage() {
                           {company.phone}
                         </span>
                       </div>
-                      <p className="text-xs text-neutral-500 font-medium bg-neutral-50 p-2 rounded border">
+                      <p className="rounded border bg-neutral-50 p-2 text-xs font-medium text-neutral-500">
                         {company.planExpiresAt
                           ? `Válido até ${new Date(company.planExpiresAt).toLocaleDateString("pt-MZ")}`
                           : "Sem data de expiração"}
                       </p>
                     </div>
-                    
+
                     <Button
-                      onClick={() => confirmPayment(company)}
+                      onClick={() => setSelectedCompany(company)}
                       disabled={savingCompanyId !== null}
                       size="sm"
-                      className={`font-semibold shrink-0 ${
-                        company.active 
-                          ? "bg-blue-600 hover:bg-blue-700 text-white" 
-                          : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      className={`shrink-0 font-semibold ${
+                        company.active
+                          ? "bg-blue-600 text-white hover:bg-blue-700"
+                          : "bg-emerald-600 text-white hover:bg-emerald-700"
                       }`}
                     >
-                      {savingCompanyId === company.id ? (
+                      {isSavingThis ? (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           A activar...
@@ -229,6 +265,53 @@ export default function CompaniesPage() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={selectedCompany !== null}
+        onOpenChange={(open) => {
+          if (!open && savingCompanyId === null) {
+            setSelectedCompany(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {selectedCompany?.active ? "Renovar plano da empresa" : "Activar plano da empresa"}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedCompany
+                ? `Confirma que recebeu o pagamento referente à empresa ${selectedCompany.name} (${selectedCompany.email}) para adicionar ${planDurationDays} dias de acesso?`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedCompany(null)}
+              disabled={savingCompanyId !== null}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmPayment}
+              disabled={savingCompanyId !== null}
+            >
+              {savingCompanyId !== null ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  A confirmar...
+                </>
+              ) : (
+                `Confirmar e ${selectedCompany?.active ? "renovar" : "activar"} ${planDurationDays} dias`
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
