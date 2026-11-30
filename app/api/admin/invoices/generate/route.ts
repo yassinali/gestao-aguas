@@ -18,10 +18,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Missing meterReadingId" }, { status: 400 })
     }
 
-    // Busca o reading com meter e client
+    // Busca a leitura para gerar a factura associada ao mesmo contrato.
     const reading = await prisma.meterReading.findUnique({
       where: { id: meterReadingId },
-      include: { meter: true, client: true },
     })
 
     if (!reading) {
@@ -54,7 +53,7 @@ export async function POST(request: Request) {
     const invoice = await prisma.invoice.create({
       data: {
         companyId: session.user.companyId!,
-        clientId: reading.clientId,
+        contractId: reading.contractId,
         meterId: reading.meterId,
         invoiceNumber: `INV-${Date.now()}`, // você pode criar uma lógica melhor
         previousReading: previousValue,

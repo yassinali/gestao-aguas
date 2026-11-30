@@ -35,7 +35,6 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { set } from "better-auth";
 
 interface Meter {
   id: string;

@@ -9,9 +9,11 @@ import { signOut } from "@/lib/auth-client"
 
 interface SidebarProps {
   userRole: string
+  className?: string
+  onNavigate?: () => void
 }
 
-export function Sidebar({ userRole }: SidebarProps) {
+export function Sidebar({ userRole, className, onNavigate }: SidebarProps) {
   const pathname = usePathname()
 
   const getMenuItems = () => {
@@ -53,9 +55,9 @@ export function Sidebar({ userRole }: SidebarProps) {
   const menuItems = getMenuItems()
 
   return (
-    <div className="w-64 bg-white border-r border-neutral-200 flex flex-col h-screen">
+    <div className={cn("w-64 bg-white border-r border-neutral-200 flex flex-col h-full", className)}>
       <div className="p-6 border-b border-neutral-200">
-        <Link href="/dashboard" className="flex items-center gap-3">
+        <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-3">
           <Droplet className="w-8 h-8 text-primary" />
           <h2 className="text-xl font-bold text-neutral-dark">AquaFlow</h2>
         </Link>
@@ -69,6 +71,7 @@ export function Sidebar({ userRole }: SidebarProps) {
             <Link
               key={item.href}
               href={item.href}
+              onClick={onNavigate}
               className={cn(
                 "flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
                 isActive ? "bg-primary text-white" : "text-neutral-dark hover:bg-neutral-light",

@@ -32,8 +32,12 @@ export async function GET(request: Request) {
         status: true,
         issuanceDate: true,
         dueDate: true,
-        client: {
-          select: { name: true, phone: true },
+        contract: {
+          select: {
+            client: {
+              select: { name: true, phone: true },
+            },
+          },
         },
       },
       orderBy: {
@@ -41,11 +45,10 @@ export async function GET(request: Request) {
       },
     })
 
-    const formattedInvoices = invoices.map((i) => ({
-      ...i,
-      clientName: i.client.name,
-      clientPhone: i.client.phone,
-      client: undefined,
+    const formattedInvoices = invoices.map(({ contract, ...invoice }) => ({
+      ...invoice,
+      clientName: contract.client.name,
+      clientPhone: contract.client.phone,
     }))
 
     return NextResponse.json({ invoices: formattedInvoices })
@@ -90,9 +93,7 @@ export async function POST(request: Request) {
     const reading = await prisma.meterReading.findUnique({
       where: { id: body.readingId },
       include: {
-        meter: {
-          include: { client: true },
-        },
+        contract: { include: { client: true } },
       },
     })
 
@@ -139,7 +140,7 @@ export async function POST(request: Request) {
       data: {
         companyId: session.user.companyId!,
         invoiceNumber,
-        clientId: reading.meter.clientId,
+        contractId: reading.contractId,
         meterId: reading.meterId,
        // meterReadingId: reading.id,
         previousReading: reading.previousReading,
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
       },
     })
 
-    console.log(`[v0] Invoice created: ${invoiceNumber} for client ${reading.meter.clientId}`)
+    console.log(`[v0] Invoice created: ${invoiceNumber} for client ${reading.contract.clientId}`)
 
     return NextResponse.json({ invoice }, { status: 201 })
   } catch (error) {

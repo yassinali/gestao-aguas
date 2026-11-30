@@ -22,8 +22,12 @@ export async function GET(request: Request) {
         meterNumber: true,
         lastReading: true,
         lastReadingDate: true,
-        client: {
-          select: { name: true },
+        contract: {
+          select: {
+            client: {
+              select: { name: true },
+            },
+          },
         },
       },
       orderBy: {
@@ -31,10 +35,9 @@ export async function GET(request: Request) {
       },
     })
 
-    const formattedMeters = meters.map((m) => ({
-      ...m,
-      clientName: m.client.name,
-      client: undefined,
+    const formattedMeters = meters.map(({ contract, ...meter }) => ({
+      ...meter,
+      clientName: contract.client.name,
     }))
 
     return NextResponse.json({ meters: formattedMeters })
