@@ -23,7 +23,7 @@ const getReferringCompany = cache((referralCode: string) =>
 );
 
 function getSiteUrl() {
-  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_URL;
+  const configuredUrl = process.env.NEXT_PUBLIC_BETTER_AUTH_URL || process.env.NEXT_PUBLIC_BETTER_AUTH_URL;
   if (!configuredUrl) return new URL("https://gestao-aguas.vercel.app");
   return new URL(configuredUrl.startsWith("http") ? configuredUrl : `https://${configuredUrl}`);
 }
