@@ -17,6 +17,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertCircle, CheckCircle2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  MOZAMBIQUE_TAX_ID_ERROR,
+  isValidMozambiquePhone,
+  isValidMozambiqueTaxId,
+} from "@/lib/mozambique-contact";
 
 interface CompanySettings {
   id: string;
@@ -96,6 +102,14 @@ export default function CompanyPage() {
       toast("Introduza um endereço de e-mail válido");
       return;
     }
+    if (!isValidMozambiqueTaxId(settings.taxId)) {
+      toast(MOZAMBIQUE_TAX_ID_ERROR);
+      return;
+    }
+    if (!isValidMozambiquePhone(settings.phone)) {
+      toast(MOZAMBIQUE_PHONE_ERROR);
+      return;
+    }
 
     if (
       settings.acceptBankTransfer &&
@@ -120,9 +134,22 @@ export default function CompanyPage() {
         throw new Error(data.error || "Falha ao guardar definições");
       }
 
-      setOriginalSettings(settings);
-      setHasChanges(false);
-      toast("Definições da empresa guardadas com sucesso");
+      if (data.contactOnly && originalSettings) {
+        const correctedSettings = {
+          ...originalSettings,
+          taxId: settings.taxId,
+          phone: settings.phone,
+        };
+        setSettings(correctedSettings);
+        setOriginalSettings(correctedSettings);
+        setHasChanges(false);
+        toast("NUIT e telefone corrigidos. Outras alterações requerem um plano activo.");
+      } else {
+        setOriginalSettings(settings);
+        setHasChanges(false);
+        toast("Definições da empresa guardadas com sucesso");
+      }
+      window.dispatchEvent(new Event("company-contact-updated"));
     } catch (error) {
       console.error("Falha ao guardar definições da empresa:", error);
       toast(
@@ -235,9 +262,21 @@ export default function CompanyPage() {
                         taxId: e.target.value,
                       })
                     }
-                    placeholder="12345678"
-                    disabled
+                    placeholder="401337881"
+                    inputMode="numeric"
+                    maxLength={9}
+                    aria-invalid={!isValidMozambiqueTaxId(settings.taxId)}
+                    aria-describedby={
+                      !isValidMozambiqueTaxId(settings.taxId)
+                        ? "taxId-error"
+                        : undefined
+                    }
                   />
+                  {!isValidMozambiqueTaxId(settings.taxId) && (
+                    <p id="taxId-error" className="mt-1 text-sm text-red-700">
+                      {MOZAMBIQUE_TAX_ID_ERROR}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
@@ -262,6 +301,8 @@ export default function CompanyPage() {
                   <Label htmlFor="phone">Telefone *</Label>
                   <Input
                     id="phone"
+                    type="tel"
+                    inputMode="tel"
                     value={settings.phone}
                     onChange={(e) =>
                       handleSettingsChange({
@@ -269,9 +310,19 @@ export default function CompanyPage() {
                         phone: e.target.value,
                       })
                     }
-                    placeholder="+258 21 123456"
-                    disabled
+                    placeholder="+258 84 176 5234"
+                    aria-invalid={!isValidMozambiquePhone(settings.phone)}
+                    aria-describedby={
+                      !isValidMozambiquePhone(settings.phone)
+                        ? "phone-error"
+                        : undefined
+                    }
                   />
+                  {!isValidMozambiquePhone(settings.phone) && (
+                    <p id="phone-error" className="mt-1 text-sm text-red-700">
+                      {MOZAMBIQUE_PHONE_ERROR}
+                    </p>
+                  )}
                 </div>
               </div>
               <div>

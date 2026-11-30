@@ -113,6 +113,7 @@ model Company {
   address  String
   city     String
   province String
+  contactInvalidSince DateTime?
 
   trialEndsAt DateTime?
   paidUntil   DateTime?
@@ -166,6 +167,7 @@ model Company {
   cutNotices CutNotice[]
 
   @@index([referredByCompanyId])
+  @@index([contactInvalidSince])
 }
 
 ///////////////////////////////////////////////////////////

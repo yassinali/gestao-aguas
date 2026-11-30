@@ -6,6 +6,12 @@ import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { isValidEmail, normalizeEmail } from "@/lib/email"
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  MOZAMBIQUE_TAX_ID_ERROR,
+  isValidMozambiquePhone,
+  isValidMozambiqueTaxId,
+} from "@/lib/mozambique-contact"
 
 export async function GET(request: Request) {
   try {
@@ -69,9 +75,6 @@ export async function PUT(request: Request) {
     if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
     const isSuperAdmin = isSuperAdminEmail(session.user.email)
 
-    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin)
-    if (subscriptionError) return subscriptionError
-
     const body = await request.json()
 
     // Validation
@@ -81,6 +84,37 @@ export async function PUT(request: Request) {
     const email = normalizeEmail(body.email)
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 })
+    }
+    if (!isValidMozambiqueTaxId(body.taxId)) {
+      return NextResponse.json({ error: MOZAMBIQUE_TAX_ID_ERROR }, { status: 400 })
+    }
+    if (!isValidMozambiquePhone(body.phone)) {
+      return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 })
+    }
+
+    const currentCompany = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { taxId: true, phone: true, contactInvalidSince: true },
+    })
+    const isCorrectingContact = Boolean(
+      currentCompany &&
+        (currentCompany.contactInvalidSince ||
+          !isValidMozambiqueTaxId(currentCompany.taxId) ||
+          !isValidMozambiquePhone(currentCompany.phone)),
+    )
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin, true)
+    if (subscriptionError && !isCorrectingContact) return subscriptionError
+
+    if (subscriptionError && isCorrectingContact) {
+      const company = await prisma.company.update({
+        where: { id: companyId },
+        data: {
+          taxId: body.taxId.trim(),
+          phone: body.phone.trim(),
+          contactInvalidSince: null,
+        },
+      })
+      return NextResponse.json({ company, contactOnly: true })
     }
 
     if (body.acceptBankTransfer && (!body.bankName || !body.bankAccount)) {
@@ -110,9 +144,10 @@ export async function PUT(request: Request) {
       where: { id: companyId },
       data: {
         name: body.name,
-        taxId: body.taxId,
+        taxId: body.taxId.trim(),
         email,
-        phone: body.phone,
+        phone: body.phone.trim(),
+        contactInvalidSince: null,
         address: body.address,
         city: body.city,
         province: body.province,

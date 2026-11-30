@@ -1,6 +1,10 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  isValidMozambiquePhone,
+} from "@/lib/mozambique-contact";
 import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
@@ -137,7 +141,8 @@ export async function POST(request: Request) {
 
     const data = await request.json();
 
-    const { name, phone, address, meterNumber, serialNumber, currentReading } = data;
+    const { name, address, meterNumber, serialNumber, currentReading } = data;
+    const phone = typeof data?.phone === "string" ? data.phone.trim() : "";
     const email = normalizeEmail(data.email);
 
     if (!name || !email || !phone || !address) {
@@ -145,6 +150,9 @@ export async function POST(request: Request) {
     }
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para o cliente." }, { status: 400 });
+    }
+    if (!isValidMozambiquePhone(phone)) {
+      return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 });
     }
 
     const contractNumber = await generateUniqueContractNumber(

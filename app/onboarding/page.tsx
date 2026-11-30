@@ -5,12 +5,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  MOZAMBIQUE_TAX_ID_ERROR,
+  isValidMozambiquePhone,
+  isValidMozambiqueTaxId,
+} from "@/lib/mozambique-contact";
 
 const companyFields = [
   { name: "name", label: "Nome da empresa" },
   { name: "taxId", label: "NUIT" },
   { name: "email", label: "E-mail da empresa", type: "email" },
-  { name: "phone", label: "Telefone" },
+  { name: "phone", label: "Telefone", type: "tel" },
   { name: "address", label: "Endereço" },
   { name: "city", label: "Cidade" },
   { name: "province", label: "Província" },
@@ -36,6 +42,16 @@ export default function OnboardingPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+
+    if (!isValidMozambiqueTaxId(values.taxId)) {
+      setError(MOZAMBIQUE_TAX_ID_ERROR);
+      return;
+    }
+    if (!isValidMozambiquePhone(values.phone)) {
+      setError(MOZAMBIQUE_PHONE_ERROR);
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -78,8 +94,16 @@ export default function OnboardingPage() {
                   id={field.name}
                   name={field.name}
                   type={"type" in field ? field.type : "text"}
+                  inputMode={field.name === "taxId" ? "numeric" : field.name === "phone" ? "tel" : undefined}
                   required
                   value={values[field.name] ?? ""}
+                  placeholder={
+                    field.name === "taxId"
+                      ? "401337881"
+                      : field.name === "phone"
+                        ? "+258 84 176 5234"
+                        : undefined
+                  }
                   onChange={(event) =>
                     setValues((previous) => ({ ...previous, [field.name]: event.target.value }))
                   }

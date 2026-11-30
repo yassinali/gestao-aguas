@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
 
 export const TRIAL_DURATION_DAYS = 15;
 export const PLAN_DURATION_DAYS = 30;
@@ -48,7 +49,22 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
 export async function subscriptionWriteGuard(
   companyId: string | null | undefined,
   bypassSubscription = false,
+  bypassContactCorrection = false,
 ) {
+  if (!bypassContactCorrection && !bypassSubscription) {
+    const contactCompliance = await getCompanyContactCompliance(companyId ?? null);
+    if (contactCompliance.contactCorrectionRequired) {
+      return NextResponse.json(
+        {
+          error: "Corrija o NUIT e o telefone da empresa antes de continuar.",
+          code: "CONTACT_CORRECTION_REQUIRED",
+          deadline: contactCompliance.contactCorrectionDeadline,
+        },
+        { status: 403 },
+      );
+    }
+  }
+
   if (bypassSubscription) return null;
 
   const status = await getSubscriptionStatus(companyId);

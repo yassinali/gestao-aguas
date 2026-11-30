@@ -3,6 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  MOZAMBIQUE_TAX_ID_ERROR,
+  isValidMozambiquePhone,
+  isValidMozambiqueTaxId,
+} from "@/lib/mozambique-contact";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
@@ -37,6 +43,12 @@ export async function POST(request: Request) {
     }
     if (!isValidEmail(values.email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 });
+    }
+    if (!isValidMozambiqueTaxId(values.taxId)) {
+      return NextResponse.json({ error: MOZAMBIQUE_TAX_ID_ERROR }, { status: 400 });
+    }
+    if (!isValidMozambiquePhone(values.phone)) {
+      return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 });
     }
 
     const referringCompany = referralCode

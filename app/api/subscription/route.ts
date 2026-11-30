@@ -9,6 +9,7 @@ import { getReferralBenefits } from "@/lib/referrals";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
 
   const companyId = getRequestCompanyId(request, session.user);
   const status = await getSubscriptionStatus(companyId);
+  const contactCompliance = await getCompanyContactCompliance(companyId);
   const isSuperAdmin = isSuperAdminEmail(session.user.email);
   const referralBenefits =
     (session.user.role === "ADMIN" || isSuperAdmin) && companyId
@@ -27,6 +29,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     ...status,
+    ...contactCompliance,
     trialDurationDays: TRIAL_DURATION_DAYS,
     planDurationDays: PLAN_DURATION_DAYS,
     planPriceMzn: PLAN_PRICE_MZN,

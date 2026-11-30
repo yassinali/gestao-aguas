@@ -36,6 +36,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  isValidMozambiquePhone,
+} from "@/lib/mozambique-contact";
 
 interface Meter {
   id: string;
@@ -154,6 +158,10 @@ export default function ClientsPage() {
       toast("Introduza um endereço de e-mail válido");
       return;
     }
+    if (!isValidMozambiquePhone(formData.phone)) {
+      toast(MOZAMBIQUE_PHONE_ERROR);
+      return;
+    }
 
     setIsNewClient(true);
 
@@ -210,6 +218,10 @@ export default function ClientsPage() {
     if (!editingClient) return;
     if (!isValidEmail(formData.email)) {
       toast("Introduza um endereço de e-mail válido");
+      return;
+    }
+    if (!isValidMozambiquePhone(formData.phone)) {
+      toast(MOZAMBIQUE_PHONE_ERROR);
       return;
     }
 
@@ -321,11 +333,13 @@ export default function ClientsPage() {
                     <Label htmlFor="phone">Telefone</Label>
                     <Input
                       id="phone"
+                      type="tel"
+                      inputMode="tel"
                       value={formData.phone}
                       onChange={(e) =>
                         setFormData({ ...formData, phone: e.target.value })
                       }
-                      placeholder="+258123456789"
+                      placeholder="+258 84 176 5234"
                     />
                   </div>
                   <div>
@@ -660,6 +674,8 @@ export default function ClientsPage() {
                 <Label htmlFor="edit-phone">Telefone</Label>
                 <Input
                   id="edit-phone"
+                  type="tel"
+                  inputMode="tel"
                   value={formData.phone}
                   onChange={(e) =>
                     setFormData({ ...formData, phone: e.target.value })

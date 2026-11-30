@@ -13,21 +13,38 @@ import { useEffect, useState } from "react";
 type SubscriptionNotice = {
   active: boolean;
   requiresOnboarding: boolean;
+  contactCorrectionRequired: boolean;
+  contactCorrectionDeadline: string | null;
 };
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { data: session, isPending } = useSessionData();
   const pathname = usePathname();
   const [subscription, setSubscription] = useState<SubscriptionNotice | null>(null);
+  const [isSubscriptionLoading, setIsSubscriptionLoading] = useState(true);
 
   useEffect(() => {
     if (!session) return;
-    fetch("/api/subscription")
-      .then(async (response) => {
+    let active = true;
+    const loadSubscription = async () => {
+      try {
+        const response = await fetch("/api/subscription");
         if (!response.ok) throw new Error("Não foi possível consultar o plano.");
-        setSubscription(await response.json());
-      })
-      .catch((error) => console.error("Erro ao consultar o plano:", error));
+        const result = await response.json();
+        if (active) setSubscription(result);
+      } catch (error) {
+        console.error("Erro ao consultar o plano:", error);
+      } finally {
+        if (active) setIsSubscriptionLoading(false);
+      }
+    };
+
+    loadSubscription();
+    window.addEventListener("company-contact-updated", loadSubscription);
+    return () => {
+      active = false;
+      window.removeEventListener("company-contact-updated", loadSubscription);
+    };
   }, [session]);
 
   if (isPending) {
@@ -43,6 +60,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   const isSuperAdmin = isSuperAdminEmail(session.user.email);
+  const companyContactInvalid =
+    subscription?.contactCorrectionRequired === true;
+  const contactCorrectionRequired =
+    !isSuperAdmin && companyContactInvalid;
+  const isContactCorrectionAllowed =
+    pathname === "/dashboard/company" || pathname.startsWith("/dashboard/tickets");
 
   if (!session.user.companyId && !isSuperAdmin) {
     redirect("/onboarding");
@@ -66,8 +89,49 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </Link>
           </div>
         )}
+        {companyContactInvalid && (
+          <div role="alert" className="space-y-2 bg-red-50 px-4 py-3 text-sm text-red-900 sm:px-8">
+            <p>
+              O NUIT ou telefone da empresa é inválido. Corrija os dados até{" "}
+              {subscription.contactCorrectionDeadline
+                ? new Date(subscription.contactCorrectionDeadline).toLocaleString("pt-MZ")
+                : "ao fim de 3 dias"}{" "}
+              para evitar a eliminação da empresa e dos dados associados.
+            </p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <Link href="/dashboard/company" className="font-semibold underline">
+                Corrigir agora
+              </Link>
+              <Link href="/dashboard/tickets/new" className="font-semibold underline">
+                Contactar o suporte
+              </Link>
+              <a
+                href="https://wa.me/258841464629"
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold underline"
+              >
+                WhatsApp: 841464629
+              </a>
+            </div>
+          </div>
+        )}
         <main className="min-h-0 flex-1 overflow-auto">
-          {isSuperAdmin ? <SuperAdminWorkspace>{children}</SuperAdminWorkspace> : children}
+          {!isSuperAdmin && isSubscriptionLoading ? (
+            <p className="p-8">A verificar os dados da empresa...</p>
+          ) : contactCorrectionRequired && !isContactCorrectionAllowed ? (
+            <div className="space-y-3 p-8">
+              <h1 className="text-xl font-semibold">Acesso temporariamente bloqueado</h1>
+              <p>Corrija o NUIT e o telefone da empresa para voltar a utilizar o sistema.</p>
+              <Link href="/dashboard/company" className="font-semibold underline">
+                Abrir configurações da empresa
+              </Link>
+            </div>
+          ) : isSuperAdmin ? (
+            <SuperAdminWorkspace>{children}</SuperAdminWorkspace>
+          ) : (
+            children
+          )}
         </main>
       </div>
     </div>

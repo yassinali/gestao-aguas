@@ -5,6 +5,10 @@ import { NextResponse, NextRequest } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
+import {
+  MOZAMBIQUE_PHONE_ERROR,
+  isValidMozambiquePhone,
+} from "@/lib/mozambique-contact";
 
 export async function PUT(
   request: NextRequest,
@@ -28,7 +32,8 @@ export async function PUT(
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
-    const { name, phone, address } = body;
+    const { name, address } = body;
+    const phone = typeof body?.phone === "string" ? body.phone.trim() : "";
     const email = normalizeEmail(body.email);
 
     if (!name || !email || !phone || !address) {
@@ -39,6 +44,9 @@ export async function PUT(
     }
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para o cliente." }, { status: 400 });
+    }
+    if (!isValidMozambiquePhone(phone)) {
+      return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 });
     }
 
     const existingClient = await prisma.client.findFirst({ where: { id, companyId }, select: { id: true } });
