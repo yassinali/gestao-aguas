@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { isValidEmail } from "@/lib/email";
 
 interface User {
   id: string;
@@ -110,6 +111,10 @@ export default function UsersPage() {
   const handleAddUser = async () => {
     if (!formData.name || !formData.email || !formData.password) {
       toast("Preencha todos os campos");
+      return;
+    }
+    if (!isValidEmail(formData.email)) {
+      toast("Introduza um endereço de e-mail válido");
       return;
     }
 
@@ -184,6 +189,10 @@ export default function UsersPage() {
 
   const handleEditUser = async () => {
     if (!editingUser) return;
+    if (!isValidEmail(editData.email)) {
+      toast("Introduza um endereço de e-mail válido");
+      return;
+    }
 
     setIsUpdating(true);
 
@@ -267,6 +276,7 @@ export default function UsersPage() {
                 <Input
                   id="email"
                   type="email"
+                  required
                   value={formData.email}
                   onChange={(e) =>
                     setFormData({ ...formData, email: e.target.value })
@@ -360,6 +370,7 @@ export default function UsersPage() {
                 <Label>Email</Label>
                 <Input
                   type="email"
+                  required
                   value={editData.email}
                   onChange={(e) =>
                     setEditData({ ...editData, email: e.target.value })

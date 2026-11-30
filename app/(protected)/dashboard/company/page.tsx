@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertCircle, CheckCircle2, Save } from "lucide-react";
 import { toast } from "sonner";
+import { isValidEmail } from "@/lib/email";
 
 interface CompanySettings {
   id: string;
@@ -89,6 +90,10 @@ export default function CompanyPage() {
       !settings.phone
     ) {
       toast("Preencha todos os campos obrigatórios");
+      return;
+    }
+    if (!isValidEmail(settings.email)) {
+      toast("Introduza um endereço de e-mail válido");
       return;
     }
 
@@ -241,6 +246,7 @@ export default function CompanyPage() {
                   <Input
                     id="email"
                     type="email"
+                    required
                     value={settings.email}
                     onChange={(e) =>
                       handleSettingsChange({
@@ -264,6 +270,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="+258 21 123456"
+                    disabled
                   />
                 </div>
               </div>

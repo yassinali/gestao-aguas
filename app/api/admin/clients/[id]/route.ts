@@ -4,6 +4,7 @@ import { subscriptionWriteGuard } from "@/lib/subscription";
 import { NextResponse, NextRequest } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { isValidEmail, normalizeEmail } from "@/lib/email";
 
 export async function PUT(
   request: NextRequest,
@@ -27,13 +28,17 @@ export async function PUT(
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
-    const { name, email, phone, address } = body;
+    const { name, phone, address } = body;
+    const email = normalizeEmail(body.email);
 
     if (!name || !email || !phone || !address) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
       );
+    }
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Introduza um endereço de e-mail válido para o cliente." }, { status: 400 });
     }
 
     const existingClient = await prisma.client.findFirst({ where: { id, companyId }, select: { id: true } });

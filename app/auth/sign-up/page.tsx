@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label"
 import { Droplet } from "lucide-react"
 import { signUp } from "@/lib/auth-client"
+import { isValidEmail, normalizeEmail } from "@/lib/email"
 
 export default function SignUpPage() {
   const router = useRouter()
@@ -42,10 +43,15 @@ export default function SignUpPage() {
       setIsLoading(false)
       return
     }
+    if (!isValidEmail(formData.email)) {
+      setError("Introduza um endereço de e-mail válido.")
+      setIsLoading(false)
+      return
+    }
 
     try {
       const result = await signUp.email({
-        email: formData.email,
+        email: normalizeEmail(formData.email),
         password: formData.password,
         name: formData.name,
       })

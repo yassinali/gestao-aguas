@@ -5,6 +5,7 @@ import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
+import { isValidEmail, normalizeEmail } from "@/lib/email"
 
 export async function GET(request: Request) {
   try {
@@ -77,6 +78,10 @@ export async function PUT(request: Request) {
     if (!body.name || !body.taxId || !body.email || !body.phone) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
     }
+    const email = normalizeEmail(body.email)
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 })
+    }
 
     if (body.acceptBankTransfer && (!body.bankName || !body.bankAccount)) {
       return NextResponse.json({ error: "Bank details required for bank transfers" }, { status: 400 })
@@ -106,7 +111,7 @@ export async function PUT(request: Request) {
       data: {
         name: body.name,
         taxId: body.taxId,
-        email: body.email,
+        email,
         phone: body.phone,
         address: body.address,
         city: body.city,

@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { isValidEmail, normalizeEmail } from "@/lib/email";
 
 export async function GET(request: Request) {
   try {
@@ -63,11 +64,19 @@ export async function POST(request: Request) {
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
+    const email = normalizeEmail(body.email);
+
+    if (!body.name || !email || !body.password) {
+      return NextResponse.json({ error: "Preencha todos os campos." }, { status: 400 });
+    }
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Introduza um endereço de e-mail válido." }, { status: 400 });
+    }
 
     // Criar utilizador com Better Auth
     const result = await auth.api.signUpEmail({
       body: {
-        email: body.email,
+        email,
         password: body.password,
         name: body.name,
         companyId,
@@ -83,7 +92,7 @@ export async function POST(request: Request) {
 
     // Atualizar user no Prisma com role e companyId
     const updatedUser = await prisma.user.update({
-      where: { email: body.email },
+      where: { email },
       data: {
         role: body.role,
         companyId,

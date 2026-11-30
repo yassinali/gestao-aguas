@@ -5,6 +5,7 @@ import { NextResponse, NextRequest } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
+import { isValidEmail, normalizeEmail } from "@/lib/email";
 
 export async function PUT(
   request: NextRequest,
@@ -30,7 +31,8 @@ export async function PUT(
 
     const body = await request.json()
 
-    const { name, email, role } = body
+    const { name, role } = body
+    const email = normalizeEmail(body.email)
 
     // Validação opcional
     if (!name || !email || !role) {
@@ -38,6 +40,9 @@ export async function PUT(
         { error: "Missing required fields" },
         { status: 400 }
       )
+    }
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Introduza um endereço de e-mail válido." }, { status: 400 })
     }
 
     const updateResult = await prisma.$transaction(

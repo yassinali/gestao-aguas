@@ -35,6 +35,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { isValidEmail } from "@/lib/email";
 
 interface Meter {
   id: string;
@@ -149,6 +150,10 @@ export default function ClientsPage() {
       toast("Por favor preencha todos os campos do cliente");
       return;
     }
+    if (!isValidEmail(formData.email)) {
+      toast("Introduza um endereço de e-mail válido");
+      return;
+    }
 
     setIsNewClient(true);
 
@@ -203,6 +208,10 @@ export default function ClientsPage() {
 
   const handleUpdateClient = async () => {
     if (!editingClient) return;
+    if (!isValidEmail(formData.email)) {
+      toast("Introduza um endereço de e-mail válido");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -298,6 +307,7 @@ export default function ClientsPage() {
                     <Input
                       id="email"
                       type="email"
+                      required
                       value={formData.email}
                       onChange={(e) =>
                         setFormData({ ...formData, email: e.target.value })
@@ -637,6 +647,7 @@ export default function ClientsPage() {
                 <Input
                   id="edit-email"
                   type="email"
+                  required
                   value={formData.email}
                   onChange={(e) =>
                     setFormData({ ...formData, email: e.target.value })

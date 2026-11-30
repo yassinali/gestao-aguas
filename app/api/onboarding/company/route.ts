@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import { isValidEmail, normalizeEmail } from "@/lib/email";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
     const values = {
       name: typeof body?.name === "string" ? body.name.trim() : "",
       taxId: typeof body?.taxId === "string" ? body.taxId.trim() : "",
-      email: typeof body?.email === "string" ? body.email.trim() : "",
+      email: normalizeEmail(body?.email),
       phone: typeof body?.phone === "string" ? body.phone.trim() : "",
       address: typeof body?.address === "string" ? body.address.trim() : "",
       city: typeof body?.city === "string" ? body.city.trim() : "",
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
 
     if (fields.some((field) => !values[field])) {
       return NextResponse.json({ error: "Preencha todos os dados da empresa." }, { status: 400 });
+    }
+    if (!isValidEmail(values.email)) {
+      return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 });
     }
 
     const referringCompany = referralCode
