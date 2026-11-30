@@ -810,7 +810,7 @@ export default function CompanyPage() {
                 </div>
                 <div className="p-4 bg-neutral-light rounded-lg">
                   <p className="text-xs font-semibold text-neutral-medium uppercase">
-                    Iva
+                    Nuit
                   </p>
                   <p className="text-lg font-bold text-neutral-dark">
                     {settings.taxId}
