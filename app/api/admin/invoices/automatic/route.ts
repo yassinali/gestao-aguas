@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getCurrentMaputoMonth, getMaputoMonthRange } from "@/lib/maputo-month";
+import { nextInvoiceNumber } from "@/lib/invoice-number";
 import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 
@@ -203,8 +203,6 @@ export async function POST(request: Request) {
     let skipped = 0;
     const now = new Date();
     const dueDate = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
-    const invoicePeriodKey = month.replace("-", "");
-
     await prisma.$transaction(
       async (transaction) => {
         for (const candidate of candidates) {
@@ -328,12 +326,13 @@ export async function POST(request: Request) {
               : "Consumo estimado pelo encargo mínimo; não existe histórico de facturas com leitura.";
           }
 
+          const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
           await transaction.invoice.create({
             data: {
               companyId,
               contractId: meter.contractId,
               meterId: meter.id,
-              invoiceNumber: `${isEstimated ? "EST" : "AUTO"}-${invoicePeriodKey}-${meter.id}-${randomUUID().slice(0, 8).toUpperCase()}`,
+              invoiceNumber,
               previousReading,
               currentReading: currentReadingValue,
               consumption,

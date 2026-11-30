@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 
@@ -20,14 +21,27 @@ export async function GET(request: Request) {
     const limit = 10;
     const skip = (page - 1) * limit;
 
-    const whereClause: any = {
+    const whereClause: Prisma.InvoiceWhereInput = {
       companyId,
     };
-    if (statusParam && statusParam !== "ALL") {
-      whereClause.status = statusParam;
+    switch (statusParam) {
+      case null:
+      case "ALL":
+        break;
+      case "UNPAID":
+        whereClause.status = { in: ["PENDING", "OVERDUE"] };
+        break;
+      case "PENDING":
+      case "PAID":
+      case "OVERDUE":
+        whereClause.status = statusParam;
+        break;
+      default:
+        return NextResponse.json({ error: "Estado de factura inválido." }, { status: 400 });
     }
 
-    const [invoices, totalCount] = await Promise.all([
+    const now = new Date();
+    const [invoices, totalCount, totalInvoices, pendingCount, paidCount, overdueCount] = await Promise.all([
       prisma.invoice.findMany({
         where: whereClause,
         include: {
@@ -53,9 +67,22 @@ export async function GET(request: Request) {
       prisma.invoice.count({
         where: whereClause,
       }),
+      prisma.invoice.count({ where: { companyId } }),
+      prisma.invoice.count({
+        where: { companyId, status: "PENDING", dueDate: { gte: now } },
+      }),
+      prisma.invoice.count({ where: { companyId, status: "PAID" } }),
+      prisma.invoice.count({
+        where: {
+          companyId,
+          OR: [
+            { status: "OVERDUE" },
+            { status: "PENDING", dueDate: { lt: now } },
+          ],
+        },
+      }),
     ]);
 
-    const now = new Date();
     const invoicesWithStatus = invoices.map((invoice) => {
       const totalPaid = invoice.payments.reduce(
         (sum, p) => sum + Number(p.amount),
@@ -64,7 +91,9 @@ export async function GET(request: Request) {
       const totalAmount =
         Number(invoice.totalAmount) + Number(invoice.lateFeeAmount);
       const remainingAmount = totalAmount - totalPaid;
-      const isOverdue = invoice.status === "PENDING" && invoice.dueDate < now;
+      const isOverdue =
+        invoice.status === "OVERDUE" ||
+        (invoice.status === "PENDING" && invoice.dueDate < now);
 
       return {
         ...invoice,
@@ -82,6 +111,12 @@ export async function GET(request: Request) {
         totalPages,
         totalCount,
         limit,
+      },
+      summary: {
+        total: totalInvoices,
+        pending: pendingCount,
+        paid: paidCount,
+        overdue: overdueCount,
       },
     });
   } catch (error) {

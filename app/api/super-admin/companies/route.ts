@@ -14,8 +14,29 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
+  const { searchParams } = new URL(request.url);
+  const requestedPage = Number(searchParams.get("page") ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const pageSize = 10;
+  const search = searchParams.get("search")?.trim().slice(0, 100) ?? "";
+  const where = search
+    ? {
+        OR: [
+          { name: { contains: search, mode: "insensitive" as const } },
+          { email: { contains: search, mode: "insensitive" as const } },
+          { phone: { contains: search, mode: "insensitive" as const } },
+        ],
+      }
+    : undefined;
+
+  const totalCount = await prisma.company.count({ where });
+  const totalPages = Math.ceil(totalCount / pageSize);
+  const currentPage = Math.min(page, Math.max(totalPages, 1));
   const companies = await prisma.company.findMany({
-    orderBy: { name: "asc" },
+    where,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    skip: (currentPage - 1) * pageSize,
+    take: pageSize,
     select: {
       id: true,
       name: true,
@@ -24,6 +45,17 @@ export async function GET(request: Request) {
       createdAt: true,
       trialEndsAt: true,
       paidUntil: true,
+      users: {
+        select: {
+          name: true,
+          email: true,
+          sessions: {
+            orderBy: { updatedAt: "desc" },
+            take: 1,
+            select: { updatedAt: true },
+          },
+        },
+      },
     },
   });
   const now = Date.now();
@@ -31,14 +63,32 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       planDurationDays: PLAN_DURATION_DAYS,
-      companies: companies.map((company) => {
+      companies: companies.map(({ users, ...company }) => {
         const planExpiresAt = getSubscriptionExpiry(company.trialEndsAt, company.paidUntil);
+        const lastAccess = users
+          .flatMap((user) =>
+            user.sessions.map((session) => ({
+              at: session.updatedAt,
+              name: user.name,
+              email: user.email,
+            })),
+          )
+          .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+
         return {
           ...company,
           active: !planExpiresAt || planExpiresAt.getTime() > now,
           planExpiresAt,
+          lastAccessAt: lastAccess?.at ?? null,
+          lastAccessBy: lastAccess ? { name: lastAccess.name, email: lastAccess.email } : null,
         };
       }),
+      pagination: {
+        currentPage,
+        pageSize,
+        totalCount,
+        totalPages,
+      },
     },
     { headers: { "Cache-Control": "no-store" } },
   );

@@ -59,6 +59,13 @@ interface PaginationData {
   limit: number;
 }
 
+interface InvoiceSummary {
+  total: number;
+  pending: number;
+  paid: number;
+  overdue: number;
+}
+
 interface AutomaticInvoicePreview {
   month: string;
   monthLabel: string;
@@ -74,9 +81,10 @@ export default function InvoicesHistoryPage() {
     session?.user.role === "ADMIN" || session?.user.role === "CASHIER";
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("UNPAID");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState<PaginationData | null>(null);
+  const [summary, setSummary] = useState<InvoiceSummary | null>(null);
   const [invoicePreview, setInvoicePreview] =
     useState<AutomaticInvoicePreview | null>(null);
   const [isPreviewingInvoices, setIsPreviewingInvoices] = useState(false);
@@ -95,6 +103,7 @@ export default function InvoicesHistoryPage() {
         const data = await response.json();
         setInvoices(data.invoices || []);
         setPagination(data.pagination);
+        setSummary(data.summary);
       } else {
         toast.error("Erro ao carregar facturas");
       }
@@ -184,11 +193,10 @@ export default function InvoicesHistoryPage() {
   };
 
   const stats = {
-    total: pagination?.totalCount || 0,
-    pending: invoices.filter((i) => i.status === "PENDING" && !i.isOverdue)
-      .length,
-    paid: invoices.filter((i) => i.status === "PAID").length,
-    overdue: invoices.filter((i) => i.isOverdue).length,
+    total: summary?.total ?? 0,
+    pending: summary?.pending ?? 0,
+    paid: summary?.paid ?? 0,
+    overdue: summary?.overdue ?? 0,
   };
 
   const handleNextPage = () => {
@@ -282,6 +290,7 @@ export default function InvoicesHistoryPage() {
               <SelectValue placeholder="Filtrar por estado..." />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="UNPAID">Por pagar</SelectItem>
               <SelectItem value="ALL">Todas</SelectItem>
               <SelectItem value="PENDING">Pendentes</SelectItem>
               <SelectItem value="PAID">Pagas</SelectItem>
@@ -294,14 +303,24 @@ export default function InvoicesHistoryPage() {
       {/* Invoices Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Todas as Facturas</CardTitle>
-          <CardDescription>Lista completa de facturas geradas</CardDescription>
+          <CardTitle>
+            {statusFilter === "UNPAID" ? "Facturas por pagar" : "Todas as Facturas"}
+          </CardTitle>
+          <CardDescription>
+            {statusFilter === "UNPAID"
+              ? "Facturas geradas que ainda não foram pagas, incluindo as atrasadas."
+              : "Lista completa de facturas geradas"}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="text-center py-8">Carregando facturas...</div>
           ) : invoices.length === 0 ? (
-            <div className="text-center py-8">Nenhuma factura encontrada</div>
+            <div className="text-center py-8">
+              {statusFilter === "UNPAID"
+                ? "Não há facturas por pagar nesta empresa."
+                : "Nenhuma factura encontrada"}
+            </div>
           ) : (
             <>
               <div className="overflow-x-auto">

@@ -116,6 +116,7 @@ model Company {
   contactInvalidSince DateTime?
   settingsOnboardingCompleted Boolean @default(true)
   settingsOnboardingStep      Int     @default(0)
+  invoiceSequence            Int     @default(0)
 
   trialEndsAt DateTime?
   paidUntil   DateTime?

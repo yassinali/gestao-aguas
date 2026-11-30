@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { nextInvoiceNumber } from "@/lib/invoice-number";
 
 export async function POST(request: Request) {
   try {
@@ -97,21 +98,24 @@ export async function POST(request: Request) {
       .add(baseCharge);
 
     // Cria a invoice diretamente
-    const invoice = await prisma.invoice.create({
-      data: {
-        companyId,
-        contractId: meterReading.contractId,
-        meterId,
-        invoiceNumber: `INV-${Date.now()}`,
-        previousReading: previousDecimal,
-        currentReading: readingDecimal,
-        consumption,
-        baseCharge,
-        unitPrice,
-        totalAmount,
-        dueDate: new Date(new Date().setDate(new Date().getDate() + 15)),
-        issuedById: session.user.id,
-      },
+    const invoice = await prisma.$transaction(async (transaction) => {
+      const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
+      return transaction.invoice.create({
+        data: {
+          companyId,
+          contractId: meterReading.contractId,
+          meterId,
+          invoiceNumber,
+          previousReading: previousDecimal,
+          currentReading: readingDecimal,
+          consumption,
+          baseCharge,
+          unitPrice,
+          totalAmount,
+          dueDate: new Date(new Date().setDate(new Date().getDate() + 15)),
+          issuedById: session.user.id,
+        },
+      });
     });
 
     // Atualiza último reading do medidor

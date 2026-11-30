@@ -3,6 +3,27 @@ import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 
+function escapeHtml(value: string | number | null | undefined) {
+  return String(value ?? "—").replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+}
+
+function getSafeImageSource(source: string | null) {
+  if (!source) return null;
+  if (/^data:image\/(?:png|jpeg|webp);base64,/i.test(source)) return source;
+  if (/^https?:\/\//i.test(source)) return source;
+  if (source.startsWith("/") && !source.startsWith("//")) return source;
+  return null;
+}
+
 export async function GET(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers });
@@ -10,17 +31,15 @@ export async function GET(request: Request) {
     if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const companyId = getRequestCompanyId(request, session.user)
-    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) {
+      return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    }
 
     const { searchParams } = new URL(request.url);
     const invoiceId = searchParams.get("invoiceId");
-
     if (!invoiceId) {
-      return NextResponse.json(
-        { error: "invoiceId is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "invoiceId is required" }, { status: 400 });
     }
 
     const invoice = await prisma.invoice.findUnique({
@@ -44,12 +63,16 @@ export async function GET(request: Request) {
         },
         meterId: true,
         consumption: true,
+        previousReading: true,
+        currentReading: true,
+        baseCharge: true,
+        unitPrice: true,
         totalAmount: true,
         lateFeeAmount: true,
         isEstimated: true,
+        estimatedForPeriod: true,
         issuanceDate: true,
         dueDate: true,
-        issuedById: true,
         meter: {
           select: {
             meterNumber: true,
@@ -59,8 +82,21 @@ export async function GET(request: Request) {
         company: {
           select: {
             name: true,
+            email: true,
             phone: true,
             address: true,
+            city: true,
+            province: true,
+            taxId: true,
+            logo: true,
+            bankName: true,
+            bankAccount: true,
+            bankCode: true,
+            acceptCash: true,
+            acceptCard: true,
+            acceptBankTransfer: true,
+            acceptEmola: true,
+            acceptMpesa: true,
           },
         },
       },
@@ -69,289 +105,446 @@ export async function GET(request: Request) {
     if (!invoice) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
-
     if (invoice.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
-    const payments = await prisma.payment.findMany({
-      where: { invoiceId },
-      select: { amount: true },
-    });
+    const [payments, currentMeterReading, previousMeterReading] = await Promise.all([
+      prisma.payment.findMany({
+        where: { invoiceId },
+        select: { amount: true },
+      }),
+      invoice.isEstimated
+        ? Promise.resolve(null)
+        : prisma.meterReading.findFirst({
+            where: {
+              meterId: invoice.meterId,
+              reading: invoice.currentReading,
+              readingDate: { lte: invoice.issuanceDate },
+            },
+            orderBy: { readingDate: "desc" },
+            select: { readingDate: true },
+          }),
+      invoice.isEstimated
+        ? Promise.resolve(null)
+        : prisma.meterReading.findFirst({
+            where: {
+              meterId: invoice.meterId,
+              reading: invoice.previousReading,
+              readingDate: { lt: invoice.issuanceDate },
+            },
+            orderBy: { readingDate: "desc" },
+            select: { readingDate: true },
+          }),
+    ]);
 
-    // Conversão de Decimal para Number
-    const currentConsumption = Number(invoice.consumption);
-    const lateFeeAmount = Number(invoice.lateFeeAmount);
+    const consumption = Number(invoice.consumption);
+    const previousReading = Number(invoice.previousReading);
+    const currentReading = Number(invoice.currentReading);
+    const baseCharge = Number(invoice.baseCharge);
+    const unitPrice = Number(invoice.unitPrice);
     const totalAmount = Number(invoice.totalAmount);
+    const lateFeeAmount = Number(invoice.lateFeeAmount);
     const totalDue = totalAmount + lateFeeAmount;
-    const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-    const remainingAmount = totalDue - totalPaid;
-
-    // Cálculo de subtotal, IVA e preço unitário
-    const subtotal = totalAmount / 1.16; // retirando IVA de 16%
-    const iva = totalAmount - subtotal;
-    const unitPrice = subtotal / currentConsumption;
-
-    // Obter leitura anterior
-    const previousInvoice = await prisma.invoice.findFirst({
-      where: {
-        meterId: invoice.meterId,
-        issuanceDate: { lt: invoice.issuanceDate }, // antes da atual
-      },
-      orderBy: { issuanceDate: "desc" },
-      select: { consumption: true },
+    const totalPaid = payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
+    const remainingAmount = Math.max(0, totalDue - totalPaid);
+    const waterAmount = Math.max(0, totalAmount - baseCharge);
+    const billedUnits =
+      unitPrice > 0 ? waterAmount / unitPrice : consumption;
+    const formatter = new Intl.NumberFormat("pt-MZ", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     });
-
-    const previousConsumption = previousInvoice
-      ? Number(previousInvoice.consumption)
-      : 0;
-
-    const issuanceDate = new Date(invoice.issuanceDate).toLocaleDateString(
-      "pt-PT",
-      {
+    const formatMoney = (amount: number) => formatter.format(amount);
+    const formatQuantity = (amount: number) =>
+      new Intl.NumberFormat("pt-MZ", { maximumFractionDigits: 2 }).format(amount);
+    const formatDate = (date: Date) =>
+      date.toLocaleDateString("pt-MZ", {
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
-      }
-    );
-
-    const dueDate = new Date(invoice.dueDate).toLocaleDateString("pt-PT", {
-      day: "2-digit",
+        timeZone: "Africa/Maputo",
+      });
+    const periodDate = invoice.estimatedForPeriod ?? invoice.issuanceDate;
+    const monthYear = new Intl.DateTimeFormat("pt-MZ", {
       month: "2-digit",
       year: "numeric",
-    });
+      timeZone: "Africa/Maputo",
+    })
+      .format(periodDate)
+      .replace("/", ".");
+    const consumptionPeriod = invoice.isEstimated
+      ? `Estimado · ${monthYear}`
+      : `${formatDate(previousMeterReading?.readingDate ?? invoice.issuanceDate)} / ${formatDate(
+          currentMeterReading?.readingDate ?? invoice.issuanceDate,
+        )}`;
+    const companyAddress = [
+      invoice.company.address,
+      invoice.company.city,
+      invoice.company.province,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const paymentMethods = [
+      invoice.company.acceptCash ? "Dinheiro" : null,
+      invoice.company.acceptCard ? "Cartão" : null,
+      invoice.company.acceptBankTransfer ? "Transferência bancária" : null,
+      invoice.company.acceptEmola ? "e-Mola" : null,
+      invoice.company.acceptMpesa ? "M-Pesa" : null,
+    ].filter((method): method is string => method !== null);
+    const logoSource = getSafeImageSource(invoice.company.logo);
+    const companyLogo = logoSource
+      ? `<img class="company-logo" src="${escapeHtml(logoSource)}" alt="Logótipo de ${escapeHtml(invoice.company.name)}">`
+      : "";
+    const companyDetails = [
+      companyAddress,
+      invoice.company.phone ? `Tel. ${invoice.company.phone}` : null,
+      invoice.company.email,
+      invoice.company.taxId ? `NUIT: ${invoice.company.taxId}` : null,
+    ]
+      .filter(Boolean)
+      .map((detail) => `<div>${escapeHtml(detail)}</div>`)
+      .join("");
+    const paymentMethodText = paymentMethods.length
+      ? paymentMethods
+          .map((method) => `<span>${escapeHtml(method)}</span>`)
+          .join("")
+      : "Consulte a empresa para conhecer os meios de pagamento disponíveis.";
+    const hasBankDetails = Boolean(
+      invoice.company.acceptBankTransfer &&
+        (invoice.company.bankName || invoice.company.bankAccount || invoice.company.bankCode),
+    );
+    const bankDetails = hasBankDetails
+      ? `
+          <div class="bank-panel">
+            <div class="panel-heading">DADOS PARA TRANSFERÊNCIA</div>
+            <div class="bank-row">
+              <span><b>Banco</b>${escapeHtml(invoice.company.bankName)}</span>
+              <span><b>Conta</b>${escapeHtml(invoice.company.bankAccount)}</span>
+              <span><b>Código</b>${escapeHtml(invoice.company.bankCode)}</span>
+            </div>
+          </div>`
+      : "";
 
     const html = `
       <!DOCTYPE html>
-      <html lang="pt-PT">
+      <html lang="pt">
       <head>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Factura ${invoice.invoiceNumber}</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Factura ${escapeHtml(invoice.invoiceNumber)}</title>
         <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          body { font-family: Arial, sans-serif; color: #000; background: #f5f5f5; }
-          .container { max-width: 210mm; height: 297mm; margin: 20px auto; background: white; padding: 40px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
-          .header { margin-bottom: 20px; border-bottom: 1px solid #ddd; padding-bottom: 15px; }
-          .company-name { font-size: 14px; font-weight: bold; }
-          .company-info { font-size: 8px; line-height: 1.5; margin-top: 5px; }
-          .invoice-title { font-size: 24px; font-weight: bold; text-align: center; margin: 20px 0; }
-          .invoice-number { font-size: 14px; text-align: center; margin-bottom: 20px; }
-          .content { margin: 20px 0; }
-          .section { margin-bottom: 15px; }
-          .section-title { font-size: 11px; font-weight: bold; margin-bottom: 5px; }
-          .two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px; }
-          .info-row { font-size: 10px; margin-bottom: 5px; display: flex; justify-content: space-between; }
-          .info-label { font-weight: bold; }
-          .info-value { flex-grow: 1; text-align: right; }
-          .table { width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 9px; }
-          .table th, .table td { border: 1px solid #000; padding: 8px; text-align: left; }
-          .table th { background: #f0f0f0; font-weight: bold; }
-          .table td.number { text-align: right; }
-          .totals { margin: 15px 0; font-size: 10px; }
-          .totals-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
-          .totals-box { border: 1px solid #000; padding: 10px; margin: 10px 0; }
-          .bank-info { font-size: 8px; margin: 15px 0; }
-          .bank-row { display: grid; grid-template-columns: 100px 1fr 100px; gap: 10px; margin-bottom: 8px; }
-          .footer-text { font-size: 7px; margin: 20px 0; line-height: 1.4; text-align: justify; }
-          .total-paid { color: #16a34a; font-weight: bold; }
-          .total-pending { color: #dc2626; font-weight: bold; }
+          @page { size: A5 portrait; margin: 0; }
+          * { box-sizing: border-box; }
+          html, body { margin: 0; padding: 0; }
+          body {
+            background: #e8e8e8;
+            color: #151515;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 8px;
+            line-height: 1.3;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .sheet {
+            width: 148mm;
+            min-height: 210mm;
+            margin: 12px auto;
+            padding: 6mm;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            gap: 3mm;
+          }
+          .header {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 40mm;
+            gap: 4mm;
+            min-height: 27mm;
+            border-bottom: 1px solid #222;
+            padding-bottom: 3mm;
+          }
+          .company-brand { display: flex; align-items: flex-start; gap: 3mm; min-width: 0; }
+          .company-logo { width: 25mm; max-height: 17mm; object-fit: contain; }
+          .company-name { font-size: 11px; font-weight: 700; margin: 0 0 1.5mm; }
+          .company-details { color: #444; font-size: 7px; line-height: 1.35; }
+          .document-title { text-align: right; }
+          .document-title h1 { margin: 0; font-size: 19px; line-height: 1; letter-spacing: .3px; }
+          .invoice-code {
+            display: inline-block;
+            margin-top: 5mm;
+            border: 1px solid #222;
+            border-radius: 2mm;
+            padding: 2mm 3mm;
+            font-size: 9px;
+            font-weight: 700;
+            overflow-wrap: anywhere;
+          }
+          .estimated { margin-top: 1.5mm; color: #555; font-size: 7px; font-weight: 700; }
+          .upper-grid { display: grid; grid-template-columns: 39% 1fr; gap: 3mm; }
+          .summary-panel, .client-panel, .meta-cell, .data-card, .reading-card, .note-panel, .bank-panel {
+            border: 1px solid #333;
+            border-radius: 3mm;
+            overflow: hidden;
+          }
+          .summary-table { width: 100%; border-collapse: collapse; font-size: 7px; }
+          .summary-table th { background: #e4e4e4; text-align: left; padding: 1.5mm; }
+          .summary-table td { padding: 1.2mm 1.5mm; }
+          .summary-table td:not(:first-child), .summary-table th:not(:first-child) { text-align: right; }
+          .summary-balance { border-top: 1px solid #bbb; font-weight: 700; }
+          .location { margin-top: 2.5mm; overflow-wrap: anywhere; }
+          .section-label { margin-bottom: 1mm; font-size: 7px; font-weight: 700; }
+          .location-copy { font-size: 7px; }
+          .client-panel { padding: 2.5mm; min-height: 19mm; }
+          .client-name { margin-bottom: 1mm; font-size: 9px; font-weight: 700; }
+          .client-address { color: #444; overflow-wrap: anywhere; }
+          .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5mm; margin-top: 1.5mm; }
+          .meta-cell { padding: 1.5mm; text-align: center; }
+          .meta-cell span { display: block; color: #444; font-size: 6px; text-transform: uppercase; }
+          .meta-cell strong { display: block; margin-top: .5mm; font-size: 7.5px; }
+          .section-title { margin: 0 0 1.5mm; font-size: 8px; font-weight: 700; }
+          .installation-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5mm; }
+          .data-card { padding: 1.5mm 1mm; background: #e8e8e8; text-align: center; overflow-wrap: anywhere; }
+          .data-card span { display: block; font-size: 6px; font-weight: 700; }
+          .data-card strong { display: block; margin-top: .5mm; font-size: 7px; font-weight: 400; }
+          .reading-heading { display: flex; justify-content: space-between; margin-bottom: 1.5mm; }
+          .reading-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5mm; }
+          .reading-card { min-height: 13mm; padding: 1.5mm; background: #e8e8e8; text-align: center; }
+          .reading-card span { display: block; font-size: 6px; font-weight: 700; }
+          .reading-card strong { display: block; margin-top: 1mm; font-size: 8px; }
+          .items-wrap { border: 1px solid #333; border-radius: 3mm; overflow: hidden; }
+          .items-table { width: 100%; border-collapse: collapse; font-size: 7px; }
+          .items-table th { background: #e4e4e4; padding: 2mm 1.5mm; font-size: 8px; text-align: left; }
+          .items-table td { padding: 1.5mm; vertical-align: top; }
+          .items-table th:not(:first-child), .items-table td:not(:first-child) { text-align: right; white-space: nowrap; }
+          .amount-area { display: grid; grid-template-columns: minmax(0, 1fr) 55mm; gap: 3mm; padding: 2mm 1.5mm; align-items: end; }
+          .payment-note { color: #444; font-size: 6px; }
+          .totals { display: grid; grid-template-columns: 1fr auto; gap: 1mm 4mm; font-size: 7px; }
+          .totals .grand-total { border-top: 1px solid #777; margin-top: 1mm; padding-top: 1.5mm; font-size: 8px; font-weight: 700; }
+          .totals .balance { font-size: 8px; font-weight: 700; }
+          .bottom-note { border: 1px solid #333; border-radius: 3mm; background: #e8e8e8; padding: 2mm; font-size: 6.5px; }
+          .footer-grid { display: grid; grid-template-columns: 37% 1fr; gap: 2mm; margin-top: auto; }
+          .channels-panel { border: 1px solid #333; border-radius: 3mm; overflow: hidden; }
+          .panel-heading { background: #e4e4e4; padding: 1.5mm; text-align: center; font-size: 7px; font-weight: 700; }
+          .channels-content { display: flex; flex-wrap: wrap; gap: 1mm 2mm; padding: 2mm; font-size: 6.5px; }
+          .channels-content span { white-space: nowrap; }
+          .bank-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 1mm; padding: 2mm; font-size: 6.5px; overflow-wrap: anywhere; }
+          .bank-row span { text-align: center; }
+          .bank-row b { display: block; margin-bottom: 1mm; }
+          .bank-empty { padding: 2mm; text-align: center; color: #555; font-size: 6.5px; }
+          .footer { margin-top: 1mm; color: #555; text-align: center; font-size: 6px; }
           @media print {
-            body { background: white; }
-            .container { box-shadow: none; margin: 0; height: auto; }
+            body { background: #fff; }
+            .sheet { width: 148mm; min-height: 210mm; margin: 0; }
+          }
+          @media screen and (max-width: 600px) {
+            .sheet { width: 100%; min-height: 100vh; margin: 0; padding: 5mm; }
           }
         </style>
       </head>
       <body>
-        <div class="container">
-          <div class="header">
-            <div class="company-name">${invoice.company?.name || "ADRMM"}</div>
-            <div class="company-info">
-              <div>${invoice.company?.address || "Matola"}</div>
-              <div>Caixa Postal nº 2952, Maputo</div>
-              <div>Telef. ${invoice.company?.phone}</div>
-              <div>NUIT: 401337881</div>
-              <div>Capital Social: 30.000.000 MZN</div>
+        <main class="sheet">
+          <header class="header">
+            <div class="company-brand">
+              ${companyLogo}
+              <div>
+                <div class="company-name">${escapeHtml(invoice.company.name)}</div>
+                <div class="company-details">${companyDetails}</div>
+              </div>
             </div>
-          </div>
+            <div class="document-title">
+              <h1>FACTURA</h1>
+              <div class="invoice-code">${escapeHtml(invoice.invoiceNumber)}</div>
+              ${invoice.isEstimated ? '<div class="estimated">FACTURA DE CONSUMO ESTIMADO</div>' : ""}
+            </div>
+          </header>
 
-          <div class="invoice-title">FACTURA</div>
-          <div class="invoice-number">${invoice.invoiceNumber}</div>
-          ${
-            invoice.isEstimated
-              ? '<div style="text-align: center; margin-bottom: 15px; font-weight: bold;">CONSUMO ESTIMADO</div>'
-              : ""
-          }
+          <section class="upper-grid">
+            <div>
+              <div class="summary-panel">
+                <table class="summary-table">
+                  <thead>
+                    <tr><th>Mês/Ano</th><th>Valor da factura</th><th>Saldo</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>${escapeHtml(monthYear)}</td>
+                      <td>${escapeHtml(formatMoney(totalDue))}</td>
+                      <td>${escapeHtml(formatMoney(remainingAmount))}</td>
+                    </tr>
+                    <tr class="summary-balance">
+                      <td colspan="2">Saldo</td>
+                      <td>${escapeHtml(formatMoney(remainingAmount))}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="location">
+                <div class="section-label">LOCAL DO ABASTECIMENTO</div>
+                <div class="location-copy">${escapeHtml(invoice.contract.client.address)}</div>
+                <div class="location-copy">UNIDADE DE LEITURA · ${escapeHtml(invoice.meter?.meterNumber)}</div>
+              </div>
+            </div>
 
-          <div class="two-columns">
-            <div class="section">
-              <div class="section-title">CLIENTE</div>
-              <div style="font-size: 10px;">${
-                invoice.contract.client.name
-              }</div>
-              <div style="font-size: 9px; color: #666;">${
-                invoice.contract.client.address || "N/A"
-              }</div>
+            <div>
+              <div class="client-panel">
+                <div class="client-name">${escapeHtml(invoice.contract.client.name)}</div>
+                <div class="client-address">${escapeHtml(invoice.contract.client.address)}</div>
+              </div>
+              <div class="meta-grid">
+                <div class="meta-cell">
+                  <span>Factura</span>
+                  <strong>${escapeHtml(invoice.invoiceNumber)}</strong>
+                </div>
+                <div class="meta-cell">
+                  <span>Data de emissão</span>
+                  <strong>${escapeHtml(formatDate(invoice.issuanceDate))}</strong>
+                </div>
+                <div class="meta-cell">
+                  <span>Período de consumo</span>
+                  <strong>${escapeHtml(consumptionPeriod)}</strong>
+                </div>
+                <div class="meta-cell">
+                  <span>Prazo de pagamento</span>
+                  <strong>${escapeHtml(formatDate(invoice.dueDate))}</strong>
+                </div>
+              </div>
             </div>
-            <div class="section">
-              <div class="section-title">LOCAL DO ABASTECIMENTO</div>
-              <div style="font-size: 10px;">${
-                invoice.contract.client.address || "N/A"
-              }</div>
-            </div>
-          </div>
+          </section>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px;">
-            <div class="info-row">
-              <span class="info-label">DATA DE EMISSÃO:</span>
-              <span class="info-value">${issuanceDate}</span>
+          <section>
+            <h2 class="section-title">DETALHES DA INSTALAÇÃO</h2>
+            <div class="installation-grid">
+              <div class="data-card">
+                <span>CLIENTE</span>
+                <strong>${escapeHtml(invoice.contract.client.name)}</strong>
+              </div>
+              <div class="data-card">
+                <span>CONTRATO</span>
+                <strong>${escapeHtml(invoice.contract.contractNumber)}</strong>
+              </div>
+              <div class="data-card">
+                <span>CONTADOR</span>
+                <strong>${escapeHtml(invoice.meter?.meterNumber)}</strong>
+              </div>
+              <div class="data-card">
+                <span>N.º DE SÉRIE</span>
+                <strong>${escapeHtml(invoice.meter?.serialNumber)}</strong>
+              </div>
             </div>
-            <div class="info-row">
-              <span class="info-label">PRAZO DE PAGAMENTO:</span>
-              <span class="info-value">${dueDate}</span>
-            </div>
-          </div>
+          </section>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px;">
-            <div class="info-row">
-              <span class="info-label">Nº DE CONTRATO:</span>
-              <span class="info-value">${
-                invoice.contract.contractNumber || "N/A"
-              }</span>
+          <section>
+            <div class="reading-heading">
+              <h2 class="section-title">LEITURAS</h2>
+              <strong>${invoice.isEstimated ? "ESTIMADO" : "REAL"}</strong>
             </div>
-            <div class="info-row">
-              <span class="info-label">CATEGORIA:</span>
-              <span class="info-value">Domésticos - Geral</span>
+            <div class="reading-grid">
+              <div class="reading-card">
+                <span>ANTERIOR · ${escapeHtml(
+                  invoice.isEstimated
+                    ? "—"
+                    : formatDate(previousMeterReading?.readingDate ?? invoice.issuanceDate),
+                )}</span>
+                <strong>${invoice.isEstimated ? "—" : escapeHtml(formatQuantity(previousReading))}</strong>
+              </div>
+              <div class="reading-card">
+                <span>ACTUAL · ${escapeHtml(
+                  invoice.isEstimated
+                    ? "—"
+                    : formatDate(currentMeterReading?.readingDate ?? invoice.issuanceDate),
+                )}</span>
+                <strong>${invoice.isEstimated ? "—" : escapeHtml(formatQuantity(currentReading))}</strong>
+              </div>
+              <div class="reading-card">
+                <span>CONSUMO</span>
+                <strong>${escapeHtml(formatQuantity(consumption))} m³</strong>
+              </div>
             </div>
-          </div>
+          </section>
 
-          <div class="info-row" style="margin-bottom: 15px;">
-            <span class="info-label">CONTADOR Nº:</span>
-            <span class="info-value">${
-              invoice.meter?.meterNumber || "N/A"
-            }</span>
-          </div>
-
-          <div class="section">
-            <div class="section-title">${invoice.isEstimated ? "CONSUMO ESTIMADO" : "LEITURAS"}</div>
-            <table class="table">
-              <tr>
-                <th>Data</th>
-                <th>Leitura Anterior</th>
-                <th>Data Actual</th>
-                <th>Consumo</th>
-              </tr>
-              <tr>
-                <td>${invoice.isEstimated ? "Estimativa" : issuanceDate}</td>
-                <td class="number">${invoice.isEstimated ? "—" : previousConsumption}</td>
-                <td>${invoice.isEstimated ? "Estimativa" : issuanceDate}</td>
-                <td class="number">${currentConsumption}m³</td>
-              </tr>
+          <section class="items-wrap">
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th>Descrição</th>
+                  <th>Quantidade</th>
+                  <th>Valor unitário</th>
+                  <th>Valor total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Consumo de água</td>
+                  <td>${escapeHtml(formatQuantity(billedUnits))} m³</td>
+                  <td>${escapeHtml(formatMoney(unitPrice))} MT</td>
+                  <td>${escapeHtml(formatMoney(waterAmount))} MT</td>
+                </tr>
+                <tr>
+                  <td>Encargo mínimo</td>
+                  <td>1</td>
+                  <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
+                  <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
+                </tr>
+              </tbody>
             </table>
+            <div class="amount-area">
+              <div class="payment-note">
+                ${invoice.company.acceptBankTransfer
+                  ? "Nas transferências bancárias, indique o número da factura e guarde o comprovativo."
+                  : "Guarde esta factura até à confirmação do pagamento."}
+              </div>
+              <div class="totals">
+                <span>SUBTOTAL</span><span>${escapeHtml(formatMoney(totalAmount))} MT</span>
+                <span>MULTA</span><span>${escapeHtml(formatMoney(lateFeeAmount))} MT</span>
+                <span class="grand-total">TOTAL DA FACTURA</span>
+                <span class="grand-total">${escapeHtml(formatMoney(totalDue))} MT</span>
+                <span>TOTAL PAGO</span><span>${escapeHtml(formatMoney(totalPaid))} MT</span>
+                <span class="balance">SALDO A PAGAR</span>
+                <span class="balance">${escapeHtml(formatMoney(remainingAmount))} MT</span>
+              </div>
+            </div>
+          </section>
+
+          <div class="bottom-note">
+            Caro cliente, pague até ao prazo indicado para evitar encargos adicionais.
+            ${invoice.company.email
+              ? `Para esclarecimentos, contacte ${escapeHtml(invoice.company.email)}.`
+              : ""}
           </div>
 
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Descrição</th>
-                <th class="number">Quantidade</th>
-                <th class="number">Valor Unitário</th>
-                <th class="number">Valor Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Consumo Água até 5 m³</td>
-                <td class="number">${currentConsumption}</td>
-                <td class="number">${unitPrice.toFixed(2)}</td>
-                <td class="number">${subtotal.toFixed(2)}</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <div class="totals">
-            <div class="totals-row">
-              <span>SUB-TOTAL</span>
-              <span>${subtotal.toFixed(2)}</span>
+          <footer class="footer-grid">
+            <div class="channels-panel">
+              <div class="panel-heading">MEIOS DE PAGAMENTO</div>
+              <div class="channels-content">${paymentMethodText}</div>
             </div>
-            <div class="totals-row">
-              <span>MULTA</span>
-              <span>${lateFeeAmount.toFixed(2)}</span>
-            </div>
-            <div class="totals-row">
-              <span>IVA (16%)</span>
-              <span>${iva.toFixed(2)}</span>
-            </div>
-          </div>
-
-          <div class="totals-box">
-            <div class="totals-row">
-              <span><strong>TOTAL DA FACTURA</strong></span>
-              <span><strong>${totalDue.toFixed(2)} MT</strong></span>
-            </div>
-            <div class="totals-row" style="margin-top: 8px;">
-              <span><strong>SALDO TOTAL A PAGAR</strong></span>
-              <span class="${
-                remainingAmount > 0 ? "total-pending" : "total-paid"
-              }"><strong>${remainingAmount.toFixed(2)} MT</strong></span>
-            </div>
-          </div>
-
-          <div class="bank-info">
-            <div style="font-weight: bold; margin-bottom: 8px;">INSTITUIÇÃO BANCÁRIA</div>
-            <div class="bank-row">
-              <strong>MOZA BANCO</strong>
-              <span>2424397910001003400002</span>
-              <span>2424397910106</span>
-            </div>
-            <div class="bank-row">
-              <strong>ABSA</strong>
-              <span>0038102002392000200383810200239</span>
-              <span>223</span>
-            </div>
-            <div class="bank-row">
-              <strong>BCI</strong>
-              <span>12359158110001000800002</span>
-              <span>359158110195</span>
-            </div>
-            <div class="bank-row">
-              <strong>BIM</strong>
-              <span>82805894000100000008</span>
-              <span>280589457</span>
-            </div>
-            <div class="bank-row">
-              <strong>STANDARD BANK</strong>
-              <span>1086991741009000301080699174</span>
-              <span>100947</span>
-            </div>
-          </div>
-
-          <div style="font-size: 8px; margin: 15px 0; font-weight: bold;">Pagamentos por Canais Electrónicos</div>
-          <div style="font-size: 8px; margin-bottom: 5px;">Entidade: 50100</div>
-          <div style="font-size: 8px; margin-bottom: 5px;">Referência: 33 976 666 830</div>
-          <div style="font-size: 8px; margin-bottom: 15px;">Montante: ${remainingAmount.toFixed(
-            2
-          )} MT</div>
-
-          <div class="footer-text">
-            Caro cliente, A produção, Transporte e Distribuição de água possui custos elevados. Contribua para continuidade do serviço de fornecimento de água pagando a sua Factura de água em qualquer loja da ADRMM e/ou por Meios Electrónicos.
-          </div>
-        </div>
+            ${
+              bankDetails ||
+              `<div class="bank-panel"><div class="panel-heading">DADOS BANCÁRIOS</div><div class="bank-empty">${
+                invoice.company.acceptBankTransfer
+                  ? "Dados bancários ainda não configurados."
+                  : "Transferência bancária não disponível."
+              }</div></div>`
+            }
+          </footer>
+          <div class="footer">${escapeHtml(invoice.company.name)} · Factura ${escapeHtml(invoice.invoiceNumber)}</div>
+        </main>
       </body>
       </html>
     `;
 
+    const safeInvoiceNumber = invoice.invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
     return new NextResponse(html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `inline; filename="Factura_${invoice.invoiceNumber}.html"`,
+        "Content-Disposition": `inline; filename="Factura_${safeInvoiceNumber}.html"`,
       },
     });
   } catch (error) {
-    console.error("Error generating PDF:", error);
+    console.error("Error generating invoice PDF:", error);
     return NextResponse.json(
-      { error: "Failed to generate PDF" },
-      { status: 500 }
+      { error: "Failed to generate invoice PDF" },
+      { status: 500 },
     );
   }
 }

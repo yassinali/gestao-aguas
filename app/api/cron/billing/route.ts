@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { applyLateFeeIfDue } from "@/lib/billing"
 import { getSubscriptionExpiry } from "@/lib/subscription"
+import { nextInvoiceNumber } from "@/lib/invoice-number"
 
 const BILLING_TIME_ZONE = "Africa/Maputo"
 const BILLING_TIME_ZONE_OFFSET_HOURS = 2
@@ -144,8 +145,6 @@ export async function GET(request: Request) {
       localDate.month,
       company.billingDay,
     )
-    const periodKey = `${localDate.year}${String(localDate.month).padStart(2, "0")}`
-
     const issuer = await prisma.user.findFirst({
       where: { companyId: company.id, role: "ADMIN" },
       select: { id: true },
@@ -244,26 +243,29 @@ export async function GET(request: Request) {
               .toDecimalPlaces(3)
           : new Prisma.Decimal(company.minimumCubicMeters)
 
-        await prisma.invoice.create({
-          data: {
-            companyId: company.id,
-            contractId: meter.contractId,
-            meterId: meter.id,
-            invoiceNumber: `EST-${periodKey}-${meter.id}`,
-            previousReading: meter.lastReading,
-            currentReading: meter.lastReading.plus(estimatedConsumption),
-            consumption: estimatedConsumption,
-            baseCharge: company.minimumCharge,
-            unitPrice: company.pricePerCubicMeter,
-            totalAmount: estimatedTotal,
-            isEstimated: true,
-            estimatedForPeriod: periodStart,
-            notes: previousInvoices.length
-              ? `Consumo estimado pela média das últimas ${previousInvoices.length} faturas com leitura.`
-              : "Consumo estimado pelo encargo mínimo; não existe histórico de faturas com leitura.",
-            dueDate: new Date(now.getTime() + DUE_DAYS * 24 * 60 * 60 * 1000),
-            issuedById: issuer.id,
-          },
+        await prisma.$transaction(async (transaction) => {
+          const invoiceNumber = await nextInvoiceNumber(transaction, company.id)
+          await transaction.invoice.create({
+            data: {
+              companyId: company.id,
+              contractId: meter.contractId,
+              meterId: meter.id,
+              invoiceNumber,
+              previousReading: meter.lastReading,
+              currentReading: meter.lastReading.plus(estimatedConsumption),
+              consumption: estimatedConsumption,
+              baseCharge: company.minimumCharge,
+              unitPrice: company.pricePerCubicMeter,
+              totalAmount: estimatedTotal,
+              isEstimated: true,
+              estimatedForPeriod: periodStart,
+              notes: previousInvoices.length
+                ? `Consumo estimado pela média das últimas ${previousInvoices.length} faturas com leitura.`
+                : "Consumo estimado pelo encargo mínimo; não existe histórico de faturas com leitura.",
+              dueDate: new Date(now.getTime() + DUE_DAYS * 24 * 60 * 60 * 1000),
+              issuedById: issuer.id,
+            },
+          })
         })
         results.estimatedInvoicesCreated += 1
       } catch (error) {

@@ -5,19 +5,13 @@ import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
-
-function generateInvoiceNumber(companyId: string, count: number): string {
-  const date = new Date()
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  return `INV-${companyId.substring(0, 4)}-${year}${month}-${String(count + 1).padStart(5, "0")}`
-}
+import { nextInvoiceNumber } from "@/lib/invoice-number"
 
 export async function GET(request: Request) {
   try {
     const session = await auth.api.getSession({
       headers: request.headers,
-    })
+    });
 
     if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -143,31 +137,28 @@ export async function POST(request: Request) {
       )
     }
 
-    // Generate invoice number
-    const invoiceCount = await prisma.invoice.count({
-      where: { companyId },
-    })
-    const invoiceNumber = generateInvoiceNumber(companyId, invoiceCount)
-
     // Create invoice
-    const invoice = await prisma.invoice.create({
-      data: {
-        companyId,
-        invoiceNumber,
-        contractId: reading.contractId,
-        meterId: reading.meterId,
-        previousReading: reading.previousReading,
-        currentReading: reading.reading,
-        consumption: reading.consumption,
-        baseCharge: company.minimumCharge,
-        unitPrice: company.pricePerCubicMeter,
-        totalAmount,
-        issuedById: session.user.id,
-        dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
-      },
+    const invoice = await prisma.$transaction(async (transaction) => {
+      const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
+      return transaction.invoice.create({
+        data: {
+          companyId,
+          invoiceNumber,
+          contractId: reading.contractId,
+          meterId: reading.meterId,
+          previousReading: reading.previousReading,
+          currentReading: reading.reading,
+          consumption: reading.consumption,
+          baseCharge: company.minimumCharge,
+          unitPrice: company.pricePerCubicMeter,
+          totalAmount,
+          issuedById: session.user.id,
+          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
     })
 
-    console.log(`[v0] Invoice created: ${invoiceNumber} for client ${reading.contract.clientId}`)
+    console.log(`[v0] Invoice created: ${invoice.invoiceNumber} for client ${reading.contract.clientId}`)
 
     return NextResponse.json({ invoice }, { status: 201 })
   } catch (error) {
