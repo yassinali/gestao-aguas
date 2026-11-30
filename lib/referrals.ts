@@ -38,39 +38,26 @@ export async function getReferralBenefits(companyId: string) {
 }
 
 export async function getReferralDashboard(companyId: string) {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: {
-      referralCode: true,
-      referredCompanies: {
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          name: true,
-          createdAt: true,
-          trialEndsAt: true,
-          paidUntil: true,
-        },
-      },
-    },
-  });
+  const [company, referralCount, qualifiedReferralCount] = await Promise.all([
+    prisma.company.findUnique({
+      where: { id: companyId },
+      select: { referralCode: true },
+    }),
+    prisma.company.count({ where: { referredByCompanyId: companyId } }),
+    prisma.company.count({
+      where: { referredByCompanyId: companyId, paidUntil: { not: null } },
+    }),
+  ]);
 
   if (!company) return null;
 
-  const referrals = company.referredCompanies.map((referral) => ({
-    ...referral,
-    countsForDiscount: referral.paidUntil !== null,
-  }));
-  const pricing = getReferralPricing(
-    referrals.filter((referral) => referral.countsForDiscount).length,
-  );
+  const pricing = getReferralPricing(qualifiedReferralCount);
 
   return {
     referralCode: company.referralCode,
-    referralCount: referrals.length,
+    referralCount,
     ...pricing,
     discountPerPaidCompanyPercentage: REFERRAL_DISCOUNT_PER_PAID_COMPANY,
     maxDiscountPercentage: MAX_REFERRAL_DISCOUNT_PERCENTAGE,
-    referrals,
   };
 }

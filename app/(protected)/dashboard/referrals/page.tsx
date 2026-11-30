@@ -6,15 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 
-type Referral = {
-  id: string;
-  name: string;
-  createdAt: string;
-  trialEndsAt: string | null;
-  paidUntil: string | null;
-  countsForDiscount: boolean;
-};
-
 type ReferralDashboard = {
   referralCode: string;
   referralCount: number;
@@ -27,22 +18,7 @@ type ReferralDashboard = {
   maxDiscountPercentage: number;
   trialDurationDays: number;
   planDurationDays: number;
-  referrals: Referral[];
 };
-
-function getReferralStatus(referral: Referral) {
-  if (referral.paidUntil) {
-    return new Date(referral.paidUntil).getTime() > Date.now()
-      ? "Plano pago activo — conta para o desconto"
-      : "Plano pago anteriormente — continua a contar";
-  }
-
-  if (referral.trialEndsAt && new Date(referral.trialEndsAt).getTime() > Date.now()) {
-    return "Em teste — ainda não conta para o desconto";
-  }
-
-  return "Ainda sem plano pago — não conta para o desconto";
-}
 
 export default function ReferralsPage() {
   const { data: session, isPending: sessionPending } = useSessionData();
@@ -129,7 +105,7 @@ export default function ReferralsPage() {
       <div>
         <h1 className="text-3xl font-bold text-neutral-dark">Referências e descontos</h1>
         <p className="mt-2 text-neutral-medium">
-          Acompanhe quem usou o código da sua empresa e o desconto acumulado no seu plano.
+          Consulte os totais de adesões e o desconto acumulado, sem expor dados individuais das empresas.
         </p>
       </div>
 
@@ -164,11 +140,11 @@ export default function ReferralsPage() {
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Empresas indicadas</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Empresas que usaram o código</CardTitle></CardHeader>
               <CardContent className="text-2xl font-bold">{dashboard.referralCount}</CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Indicações com plano pago</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Empresas que aderiram a um plano pago</CardTitle></CardHeader>
               <CardContent className="text-2xl font-bold">{dashboard.qualifiedReferralCount}</CardContent>
             </Card>
             <Card>
@@ -194,45 +170,14 @@ export default function ReferralsPage() {
               <p>Desconto acumulado: −{dashboard.discountAmountMzn} MT ({dashboard.discountPercentage}%)</p>
               <p className="text-lg font-bold">Valor do plano com desconto: {dashboard.discountedPriceMzn} MT</p>
               <p className="text-sm text-neutral-medium">
-                Empresas em período de teste ou sem plano pago confirmado aparecem na lista, mas não aumentam o desconto.
+                Apenas empresas que confirmaram o primeiro plano normal aumentam o desconto; as que estão em teste ou ainda não pagaram não contam.
               </p>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Empresas que usaram o seu código</CardTitle>
-              <CardDescription>
-                A lista inclui todas as empresas indicadas; apenas as que já tiveram um plano pago confirmado contam para o desconto.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {dashboard.referrals.length === 0 ? (
-                <p className="text-sm text-neutral-medium">Ainda não há empresas registadas com o seu código.</p>
-              ) : (
-                <div className="space-y-4">
-                  {dashboard.referrals.map((referral) => (
-                    <div key={referral.id} className="flex flex-col justify-between gap-2 border-b pb-4 sm:flex-row">
-                      <div>
-                        <p className="font-semibold">{referral.name}</p>
-                        <p className="text-sm text-neutral-medium">
-                          Registada em {new Date(referral.createdAt).toLocaleDateString("pt-MZ")}
-                        </p>
-                      </div>
-                      <div className="text-sm sm:text-right">
-                        <p>{getReferralStatus(referral)}</p>
-                        {referral.paidUntil && (
-                          <p className="text-neutral-medium">
-                            Plano válido até {new Date(referral.paidUntil).toLocaleDateString("pt-MZ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <p className="text-sm text-neutral-medium">
+            Por segurança, são apresentados apenas totais agregados; nomes, datas e estados individuais não são partilhados.
+          </p>
         </>
       )}
     </div>
