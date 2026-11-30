@@ -12,10 +12,6 @@
     {
       "path": "/api/cron/ticket-image-cleanup",
       "schedule": "0 22 * * *"
-    },
-    {
-      "path": "/api/cron/company-contact-expiration",
-      "schedule": "0 * * * *"
     }
   ],
   "builds": [
