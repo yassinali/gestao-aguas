@@ -216,6 +216,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="AquaFlow Ltd"
+                    disabled
                   />
                 </div>
                 <div>
@@ -230,6 +231,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="12345678"
+                    disabled
                   />
                 </div>
               </div>
@@ -247,6 +249,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="info@aquaflow.com"
+                    disabled
                   />
                 </div>
                 <div>
