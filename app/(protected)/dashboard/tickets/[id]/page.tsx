@@ -64,7 +64,13 @@ export default function TicketDetailsPage() {
   const [isSending, setIsSending] = useState(false);
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const messagesContainer = useRef<HTMLDivElement>(null);
   const lastMessageAt = useRef<string | null>(null);
+
+  useEffect(() => {
+    const container = messagesContainer.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [messages]);
 
   async function loadTicket() {
     const response = await fetch(`/api/tickets/${ticketId}`);
@@ -284,7 +290,11 @@ export default function TicketDetailsPage() {
           </span>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1" aria-live="polite">
+          <div
+            ref={messagesContainer}
+            className="max-h-[55vh] space-y-4 overflow-y-auto pr-1"
+            aria-live="polite"
+          >
             {messages.map((message) => (
               <article
                 key={message.id}
@@ -313,6 +323,10 @@ export default function TicketDetailsPage() {
                       src={`data:${attachment.mimeType};base64,${attachment.base64Data}`}
                       alt={attachment.fileName}
                       className="max-h-80 max-w-full rounded-md object-contain"
+                      onLoad={() => {
+                        const container = messagesContainer.current;
+                        if (container) container.scrollTop = container.scrollHeight;
+                      }}
                     />
                     <span className="mt-1 block text-xs text-primary underline">{attachment.fileName}</span>
                   </a>

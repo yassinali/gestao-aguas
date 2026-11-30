@@ -30,6 +30,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -55,6 +65,8 @@ export default function UsersPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<User | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // NOVO: modal de edição
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -132,24 +144,31 @@ export default function UsersPage() {
     setIsSaving(false);
   };
 
-  const handleDeleteUser = async (userId: string) => {
-    if (!confirm("Tem a certeza que pretende eliminar este utilizador?"))
-      return;
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
 
     try {
-      const response = await fetch(`/api/admin/users?id=${userId}`, {
+      const response = await fetch(`/api/admin/users?id=${userToDelete.id}`, {
         method: "DELETE",
       });
+      const data = await response.json();
 
-      if (response.ok) {
-        setUsers(users.filter((u) => u.id !== userId));
-        toast("Utilizador eliminado com sucesso");
-      } else {
-        throw new Error("Falha ao eliminar utilizador");
+      if (!response.ok) {
+        throw new Error(data.error || "Falha ao eliminar utilizador");
       }
+
+      setUsers((currentUsers) =>
+        currentUsers.filter((user) => user.id !== userToDelete.id)
+      );
+      setUserToDelete(null);
+      toast("Utilizador eliminado com sucesso");
     } catch (error) {
       console.error("Falha ao eliminar utilizador:", error);
-      toast("Falha ao eliminar utilizador");
+      toast(
+        error instanceof Error ? error.message : "Falha ao eliminar utilizador"
+      );
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -205,6 +224,8 @@ export default function UsersPage() {
         return "bg-gray-100 text-gray-800";
     }
   };
+
+  const adminCount = users.filter((user) => user.role === "ADMIN").length;
 
   return (
     <div className="p-8 space-y-6">
@@ -396,6 +417,40 @@ export default function UsersPage() {
             </div>
           </DialogContent>
         </Dialog>
+
+        <AlertDialog
+          open={userToDelete !== null}
+          onOpenChange={(open) => {
+            if (!open && !isDeleting) setUserToDelete(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Eliminar utilizador?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Tem a certeza de que pretende eliminar{" "}
+                <span className="font-medium">{userToDelete?.name}</span>? Esta
+                ação não pode ser desfeita.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={isDeleting}>
+                Cancelar
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={isDeleting}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setIsDeleting(true);
+                  void handleDeleteUser();
+                }}
+              >
+                {isDeleting ? "A eliminar..." : "Eliminar"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
 
       <Card>
@@ -426,45 +481,63 @@ export default function UsersPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users.map((user) => (
-                    <TableRow key={user.id}>
-                      <TableCell className="font-medium">{user.name}</TableCell>
-                      <TableCell>{user.email}</TableCell>
-                      <TableCell>
-                        <Badge className={getRoleBadgeColor(user.role)}>
-                          {user.role}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={user.emailVerified ? "default" : "outline"}
-                        >
-                          {user.emailVerified ? "Verificado" : "Pendente"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {new Date(user.createdAt).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell className="text-right space-x-2 flex justify-end">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="cursor-pointer"
-                          onClick={() => handleOpenEdit(user)}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 bg-transparent"
-                          onClick={() => handleDeleteUser(user.id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {users.map((user) => {
+                    const isCurrentUser = user.id === session?.user.id;
+                    const isLastAdmin =
+                      user.role === "ADMIN" && adminCount <= 1;
+                    const deleteLabel = isCurrentUser
+                      ? "Não pode eliminar a sua própria conta"
+                      : isLastAdmin
+                        ? "A empresa deve manter pelo menos um administrador"
+                        : `Eliminar utilizador ${user.name}`;
+
+                    return (
+                      <TableRow key={user.id}>
+                        <TableCell className="font-medium">
+                          {user.name}
+                        </TableCell>
+                        <TableCell>{user.email}</TableCell>
+                        <TableCell>
+                          <Badge className={getRoleBadgeColor(user.role)}>
+                            {user.role}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              user.emailVerified ? "default" : "outline"
+                            }
+                          >
+                            {user.emailVerified ? "Verificado" : "Pendente"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {new Date(user.createdAt).toLocaleDateString()}
+                        </TableCell>
+                        <TableCell className="text-right space-x-2 flex justify-end">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer"
+                            onClick={() => handleOpenEdit(user)}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-red-600 bg-transparent"
+                            disabled={isCurrentUser || isLastAdmin}
+                            title={deleteLabel}
+                            aria-label={deleteLabel}
+                            onClick={() => setUserToDelete(user)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>

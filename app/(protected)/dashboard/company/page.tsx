@@ -109,16 +109,22 @@ export default function CompanyPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
+      const data = await response.json();
 
-      if (response.ok) {
-        setOriginalSettings(settings);
-        setHasChanges(false);
-        toast("Definições da empresa guardadas com sucesso");
-      } else {
-        throw new Error("Falha ao guardar definições");
+      if (!response.ok) {
+        throw new Error(data.error || "Falha ao guardar definições");
       }
+
+      setOriginalSettings(settings);
+      setHasChanges(false);
+      toast("Definições da empresa guardadas com sucesso");
     } catch (error) {
-      toast("Falha ao guardar definições da empresa");
+      console.error("Falha ao guardar definições da empresa:", error);
+      toast(
+        error instanceof Error
+          ? error.message
+          : "Falha ao guardar definições da empresa"
+      );
     } finally {
       setIsSaving(false);
     }
@@ -835,7 +841,7 @@ export default function CompanyPage() {
         )}
         <Button
           onClick={handleSave}
-          disabled={isSaving || !hasChanges}
+          disabled={isSaving}
           className="gap-2 cursor-pointer"
         >
           <Save className="w-4 h-4" />
