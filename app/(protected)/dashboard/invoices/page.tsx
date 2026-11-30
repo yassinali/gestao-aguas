@@ -70,6 +70,8 @@ interface AutomaticInvoicePreview {
 
 export default function InvoicesHistoryPage() {
   const { data: session } = useSessionData();
+  const canViewInvoices =
+    session?.user.role === "ADMIN" || session?.user.role === "CASHIER";
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -82,11 +84,7 @@ export default function InvoicesHistoryPage() {
   const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState(false);
 
   const fetchInvoices = useCallback(async () => {
-    if (
-      !session?.user ||
-      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
-    )
-      return;
+    if (!canViewInvoices) return;
 
     setIsLoading(true);
     try {
@@ -106,7 +104,7 @@ export default function InvoicesHistoryPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [session, statusFilter, currentPage]);
+  }, [canViewInvoices, statusFilter, currentPage]);
 
   useEffect(() => {
     void fetchInvoices();
