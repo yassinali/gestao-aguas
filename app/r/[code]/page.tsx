@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { CheckCircle2, Droplets, FileText, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,22 +13,64 @@ type ReferralPageProps = {
   params: Promise<{ code: string }>;
 };
 
-export const metadata: Metadata = {
-  title: "Convite AquaFlow — 15 dias grátis",
-  description:
-    "Registe a sua empresa no AquaFlow e aproveite 15 dias de teste grátis para gerir clientes, contadores, leituras, facturas e pagamentos.",
-};
+const isReferralCode = (code: string) => /^AGUA-[A-F0-9]{16}$/.test(code);
+
+const getReferringCompany = cache((referralCode: string) =>
+  prisma.company.findUnique({
+    where: { referralCode },
+    select: { id: true, name: true },
+  }),
+);
+
+function getSiteUrl() {
+  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_URL;
+  if (!configuredUrl) return new URL("https://gestao-aguas.vercel.app");
+  return new URL(configuredUrl.startsWith("http") ? configuredUrl : `https://${configuredUrl}`);
+}
+
+export async function generateMetadata({ params }: ReferralPageProps): Promise<Metadata> {
+  const { code } = await params;
+  const referralCode = code.toUpperCase();
+  if (!isReferralCode(referralCode)) return {};
+
+  const referringCompany = await getReferringCompany(referralCode);
+  if (!referringCompany) return {};
+
+  const title = `${referringCompany.name} convida-o para o AquaFlow — ${TRIAL_DURATION_DAYS} dias grátis`;
+  const description = `Registe a sua empresa através do convite de ${referringCompany.name} e experimente o AquaFlow gratuitamente durante ${TRIAL_DURATION_DAYS} dias.`;
+  const pageUrl = `/r/${referralCode}`;
+  const image = "/modern-water-faucet-crystal-water-droplets.jpg";
+
+  return {
+    metadataBase: getSiteUrl(),
+    title,
+    description,
+    alternates: { canonical: pageUrl },
+    openGraph: {
+      type: "website",
+      locale: "pt_MZ",
+      url: pageUrl,
+      siteName: "AquaFlow",
+      title,
+      description,
+      images: [{ url: image, alt: "Água potável AquaFlow" }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [image],
+    },
+  };
+}
 
 export default async function ReferralLandingPage({ params }: ReferralPageProps) {
   const { code } = await params;
   const referralCode = code.toUpperCase();
 
-  if (!/^AGUA-[A-F0-9]{16}$/.test(referralCode)) notFound();
+  if (!isReferralCode(referralCode)) notFound();
 
-  const referringCompany = await prisma.company.findUnique({
-    where: { referralCode },
-    select: { id: true },
-  });
+  const referringCompany = await getReferringCompany(referralCode);
 
   if (!referringCompany) notFound();
 
