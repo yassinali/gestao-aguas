@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: ReferralPageProps): Promise<M
   const referringCompany = await getReferringCompany(referralCode);
   if (!referringCompany) return {};
 
-  const title = `${referringCompany.name} convida-o para o AquaFlow — ${TRIAL_DURATION_DAYS} dias grátis`;
+  const title = `O AquaFlow — ${TRIAL_DURATION_DAYS} dias grátis`;
   const description = `Registe a sua empresa através do convite experimente o AquaFlow gratuitamente durante ${TRIAL_DURATION_DAYS} dias.`;
   const pageUrl = `/r/${referralCode}`;
   const image = "/modern-water-faucet-crystal-water-droplets.jpg";
