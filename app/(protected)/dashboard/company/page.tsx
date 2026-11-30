@@ -227,12 +227,37 @@ export default function CompanyPage() {
       </div>
 
       <Tabs defaultValue="general" className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-5">
-          <TabsTrigger value="general">Geral</TabsTrigger>
-          <TabsTrigger value="pricing">Preços</TabsTrigger>
-          <TabsTrigger value="billing">Faturação</TabsTrigger>
-          <TabsTrigger value="payments">Pagamentos</TabsTrigger>
-          <TabsTrigger value="preview">Pré-visualização</TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 md:grid-cols-5">
+          <TabsTrigger
+            value="general"
+            className="h-auto min-h-8 whitespace-normal px-1 text-xs leading-tight sm:text-sm"
+          >
+            Geral
+          </TabsTrigger>
+          <TabsTrigger
+            value="pricing"
+            className="h-auto min-h-8 whitespace-normal px-1 text-xs leading-tight sm:text-sm"
+          >
+            Preços
+          </TabsTrigger>
+          <TabsTrigger
+            value="billing"
+            className="h-auto min-h-8 whitespace-normal px-1 text-xs leading-tight sm:text-sm"
+          >
+            Faturação
+          </TabsTrigger>
+          <TabsTrigger
+            value="payments"
+            className="h-auto min-h-8 whitespace-normal px-1 text-xs leading-tight sm:text-sm"
+          >
+            Pagamentos
+          </TabsTrigger>
+          <TabsTrigger
+            value="preview"
+            className="h-auto min-h-8 whitespace-normal px-1 text-xs leading-tight sm:text-sm"
+          >
+            Pré-visualização
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="general" className="space-y-6">
