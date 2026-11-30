@@ -279,6 +279,7 @@ export default function InvoicesHistoryPage() {
                             hasPayments={invoice.totalAmount > invoice.remainingAmount}
                             invoiceId={invoice.id}
                             invoiceNumber={invoice.invoiceNumber}
+                            consumption={invoice.consumption}
                             status={invoice.status}
                             remainingAmount={invoice.remainingAmount}
                           />
