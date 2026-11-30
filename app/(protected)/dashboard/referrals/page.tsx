@@ -289,10 +289,6 @@ export default function ReferralsPage() {
             </CardContent>
           </Card>
 
-          <p className="text-sm text-neutral-500">
-            Por segurança, são apresentados apenas totais agregados; nomes, datas e estados
-            individuais não são partilhados.
-          </p>
         </>
       )}
     </div>
