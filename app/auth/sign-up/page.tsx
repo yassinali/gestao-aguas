@@ -149,6 +149,11 @@ export default function SignUpPage() {
               Iniciar sessão
             </Link>
           </p>
+          <p className="text-neutral-medium">
+            <Link href="/" className="text-primary font-semibold hover:underline">
+              Pagina inicial
+            </Link>
+          </p>
         </div>
       </CardContent>
     </Card>

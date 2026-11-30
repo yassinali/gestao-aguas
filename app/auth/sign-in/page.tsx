@@ -95,6 +95,19 @@ export default function SignInPage() {
             {isLoading ? "A iniciar sessão..." : "Iniciar sessão"}
           </Button>
         </form>
+        <div className="mt-6 text-center text-sm">
+          <p className="text-neutral-medium">
+            Já tem uma conta?{" "}
+            <Link href="/auth/sign-up" className="text-primary font-semibold hover:underline">
+              Criar conta
+            </Link>
+          </p>
+          <p className="text-neutral-medium">
+            <Link href="/" className="text-primary font-semibold hover:underline">
+              Pagina inicial
+            </Link>
+          </p>
+        </div>
 
         <div className="mt-6 text-center text-sm">
         

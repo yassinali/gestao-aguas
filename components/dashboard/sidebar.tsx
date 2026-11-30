@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy } from "lucide-react"
+import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy, Building2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/lib/auth-client"
 
@@ -55,6 +55,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
 
     if (isSuperAdmin) {
       return [
+        { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
         ...adminItems.map((item) => {
           if (item.href === "/dashboard/my-invoices") return { ...item, label: "Facturas da empresa" }
           if (item.href === "/dashboard/my-meters") return { ...item, label: "Contadores da empresa" }
