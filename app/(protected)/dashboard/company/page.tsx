@@ -219,7 +219,7 @@ export default function CompanyPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="taxId">Iva *</Label>
+                  <Label htmlFor="taxId">Nuit *</Label>
                   <Input
                     id="taxId"
                     value={settings.taxId}
