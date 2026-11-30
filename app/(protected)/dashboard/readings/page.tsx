@@ -2,7 +2,7 @@
 
 import type React from "react";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,9 +21,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Droplet, AlertCircle } from "lucide-react";
+import {
+  Download,
+  Droplet,
+  AlertCircle,
+  Upload,
+  Search,
+  Pencil,
+  Save,
+  X,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
+import { getCurrentMaputoMonth } from "@/lib/maputo-month";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 interface ClientMeter {
   id: string;
@@ -46,6 +66,72 @@ interface CalculatedValues {
   totalAmount: number;
 }
 
+interface ImportPreviewRow {
+  rowNumber: number;
+  meterNumber: string | null;
+  clientName: string | null;
+  contractNumber: number | null;
+  previousReading: string | null;
+  reading: string | null;
+  consumption: string | null;
+  error: string | null;
+}
+
+interface ReadingHistoryInvoice {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  isEstimated: boolean;
+  dueDate: string;
+  totalAmount: string;
+  lateFeeAmount: string;
+  paidAmount: string;
+}
+
+interface ReadingHistoryRow {
+  id: string;
+  meterId: string;
+  readingDate: string;
+  previousReading: string;
+  reading: string;
+  consumption: string;
+  notes: string | null;
+  meter: { id: string; meterNumber: string };
+  contract: {
+    contractNumber: number;
+    client: { id: string; name: string; email: string; phone: string };
+  };
+  recordedBy: { name: string };
+  invoices: ReadingHistoryInvoice[];
+}
+
+interface ReadingHistoryPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+const readingInvoiceStatusLabels: Record<string, string> = {
+  PENDING: "Pendente",
+  PAID: "Paga",
+  OVERDUE: "Atrasada",
+  CANCELED: "Cancelada",
+};
+
+function getCurrentMaputoDate() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Africa/Maputo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
 export default function MeterReadingsPage() {
   const { data: session } = useSessionData();
   const [meters, setMeters] = useState<ClientMeter[]>([]);
@@ -56,6 +142,80 @@ export default function MeterReadingsPage() {
   const [notes, setNotes] = useState("");
   const [calculatedValues, setCalculatedValues] =
     useState<CalculatedValues | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentMaputoMonth);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportPreviewRow[] | null>(
+    null,
+  );
+  const [canConfirmImport, setCanConfirmImport] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [historyStartDate, setHistoryStartDate] = useState(
+    () => `${getCurrentMaputoMonth()}-01`,
+  );
+  const [historyEndDate, setHistoryEndDate] = useState(getCurrentMaputoDate);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyFilters, setHistoryFilters] = useState(() => ({
+    from: `${getCurrentMaputoMonth()}-01`,
+    to: getCurrentMaputoDate(),
+    search: "",
+  }));
+  const [historyRows, setHistoryRows] = useState<ReadingHistoryRow[]>([]);
+  const [historyPagination, setHistoryPagination] =
+    useState<ReadingHistoryPagination>({
+      page: 1,
+      pageSize: 100,
+      total: 0,
+      totalPages: 0,
+    });
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [editingReadingId, setEditingReadingId] = useState<string | null>(null);
+  const [editingReadingValue, setEditingReadingValue] = useState("");
+  const [editingReadingNotes, setEditingReadingNotes] = useState("");
+  const [savingReadingId, setSavingReadingId] = useState<string | null>(null);
+
+  const loadReadingHistory = useCallback(
+    async (page = 1, filters = historyFilters) => {
+      setIsLoadingHistory(true);
+      try {
+        const params = new URLSearchParams({
+          from: filters.from,
+          to: filters.to,
+          page: String(page),
+        });
+        if (filters.search.trim()) params.set("search", filters.search.trim());
+
+        const response = await fetch(
+          `/api/admin/meter-readings/history?${params.toString()}`,
+        );
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Não foi possível carregar as leituras.");
+        }
+
+        setHistoryRows(data.readings);
+        setHistoryPagination(data.pagination);
+      } catch (error) {
+        setHistoryRows([]);
+        setHistoryPagination({
+          page,
+          pageSize: 100,
+          total: 0,
+          totalPages: 0,
+        });
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar as leituras.",
+        );
+      } finally {
+        setIsLoadingHistory(false);
+      }
+    },
+    [historyFilters],
+  );
 
   useEffect(() => {
     const fetchMeters = async () => {
@@ -82,7 +242,202 @@ export default function MeterReadingsPage() {
     fetchMeters();
   }, [session]);
 
+  useEffect(() => {
+    if (
+      !session?.user ||
+      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
+    ) {
+      return;
+    }
+    void loadReadingHistory(1, historyFilters);
+  }, [session, historyFilters, loadReadingHistory]);
+
   const selectedMeter = meters.find((m) => m.id === selectedMeterId);
+
+  const handleDownloadTemplate = async () => {
+    setIsDownloadingTemplate(true);
+    try {
+      const response = await fetch(
+        `/api/admin/meter-readings/template?month=${encodeURIComponent(selectedMonth)}`,
+      );
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "Não foi possível descarregar o modelo.");
+      }
+
+      const file = await response.blob();
+      const url = window.URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `leituras-${selectedMonth}.xlsx`;
+      link.click();
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível descarregar o modelo.",
+      );
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
+
+  const submitImport = async (action: "preview" | "confirm") => {
+    if (!selectedFile) {
+      toast.error("Seleccione o ficheiro Excel preenchido.");
+      return;
+    }
+
+    if (action === "preview") setIsPreviewing(true);
+    else setIsImporting(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("month", selectedMonth);
+      formData.append("file", selectedFile);
+      formData.append("action", action);
+
+      const response = await fetch("/api/admin/meter-readings/import", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const details = Array.isArray(data.details)
+          ? data.details
+              .slice(0, 3)
+              .map((item: { row: number; message: string }) => `Linha ${item.row}: ${item.message}`)
+              .join(" ")
+          : "";
+        throw new Error([data.error, details].filter(Boolean).join(" "));
+      }
+
+      if (action === "preview") {
+        setImportPreview(data.preview);
+        setCanConfirmImport(data.canConfirm);
+        if (data.canConfirm) {
+          toast.success(
+            `${data.preview.length} leituras prontas para revisão. Ainda não foram registadas.`,
+          );
+        } else {
+          toast.error(
+            `Foram encontrados ${data.totalErrors} erro(s). Corrija o ficheiro antes de confirmar.`,
+          );
+        }
+        return;
+      }
+
+      toast.success(
+        `${data.created} leituras registadas. Nenhuma factura foi criada.`,
+      );
+      setSelectedFile(null);
+      setImportPreview(null);
+      setCanConfirmImport(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+
+      const metersResponse = await fetch("/api/admin/meters");
+      if (metersResponse.ok) {
+        const metersData = await metersResponse.json();
+        setMeters(metersData.meters);
+      }
+      await loadReadingHistory(historyPagination.page, historyFilters);
+    } catch (error) {
+      setImportPreview(null);
+      setCanConfirmImport(false);
+      toast.error(
+        error instanceof Error ? error.message : "Erro ao importar leituras.",
+      );
+    } finally {
+      if (action === "preview") setIsPreviewing(false);
+      else setIsImporting(false);
+    }
+  };
+
+  const handlePreviewReadings = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitImport("preview");
+  };
+
+  const handleConfirmReadings = () => {
+    void submitImport("confirm");
+  };
+
+  const handleHistorySearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (historyStartDate && historyEndDate && historyStartDate > historyEndDate) {
+      toast.error("A data inicial não pode ser posterior à data final.");
+      return;
+    }
+
+    const filters = {
+      from: historyStartDate,
+      to: historyEndDate,
+      search: historySearch.trim(),
+    };
+    setHistoryFilters(filters);
+  };
+
+  const startEditingReading = (reading: ReadingHistoryRow) => {
+    setEditingReadingId(reading.id);
+    setEditingReadingValue(reading.reading);
+    setEditingReadingNotes(reading.notes ?? "");
+  };
+
+  const cancelEditingReading = () => {
+    setEditingReadingId(null);
+    setEditingReadingValue("");
+    setEditingReadingNotes("");
+  };
+
+  const saveReadingCorrection = async (reading: ReadingHistoryRow) => {
+    const rawReadingValue = editingReadingValue.trim().replace(",", ".");
+    const readingValue = Number(rawReadingValue);
+    if (!rawReadingValue || !Number.isFinite(readingValue) || readingValue < 0) {
+      toast.error("Introduza uma leitura válida, igual ou superior a zero.");
+      return;
+    }
+    if (readingValue < Number(reading.previousReading)) {
+      toast.error(
+        `A leitura não pode ser inferior à leitura anterior (${reading.previousReading} m³).`,
+      );
+      return;
+    }
+
+    setSavingReadingId(reading.id);
+    try {
+      const response = await fetch(`/api/admin/meter-readings/${reading.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reading: readingValue,
+          notes: editingReadingNotes,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível corrigir a leitura.");
+      }
+
+      toast.success("Alterações guardadas com sucesso.");
+      cancelEditingReading();
+      await loadReadingHistory(historyPagination.page, historyFilters);
+
+      const metersResponse = await fetch("/api/admin/meters");
+      if (metersResponse.ok) {
+        const metersData = await metersResponse.json();
+        setMeters(metersData.meters);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível corrigir a leitura.",
+      );
+    } finally {
+      setSavingReadingId(null);
+    }
+  };
 
   const handleReadingChange = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -160,6 +515,7 @@ export default function MeterReadingsPage() {
           const metersData = await metersRes.json();
           setMeters(metersData.meters);
         }
+        await loadReadingHistory(historyPagination.page, historyFilters);
       } else {
         throw new Error("Erro ao registrar leitura");
       }
@@ -187,6 +543,455 @@ export default function MeterReadingsPage() {
         </h1>
         <p className="mt-2">Registe as leituras de contadores para faturação</p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Importar leituras por Excel</CardTitle>
+          <CardDescription>
+            Descarregue o modelo com os contadores activos, preencha as leituras
+            e carregue-o para pré-visualizar. As linhas sem leitura serão
+            ignoradas; nada será registado até confirmar e não serão criadas
+            facturas.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handlePreviewReadings} className="grid gap-4 md:grid-cols-3">
+            <div className="space-y-2">
+              <Label htmlFor="reading-month">Mês de registo</Label>
+              <Input
+                id="reading-month"
+                type="month"
+                value={selectedMonth}
+                max={getCurrentMaputoMonth()}
+                disabled={isImporting || isPreviewing}
+                onChange={(event) => {
+                  setSelectedMonth(event.target.value);
+                  setImportPreview(null);
+                  setCanConfirmImport(false);
+                }}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="reading-file">Ficheiro Excel (.xlsx)</Label>
+              <Input
+                ref={fileInputRef}
+                id="reading-file"
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                disabled={isImporting || isPreviewing}
+                onChange={(event) => {
+                  setSelectedFile(event.target.files?.[0] ?? null);
+                  setImportPreview(null);
+                  setCanConfirmImport(false);
+                }}
+              />
+            </div>
+            <div className="flex flex-col justify-end gap-2 sm:flex-row">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleDownloadTemplate}
+                disabled={isDownloadingTemplate || isImporting || isPreviewing}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                {isDownloadingTemplate ? "A preparar..." : "Descarregar modelo"}
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  !selectedFile ||
+                  isImporting ||
+                  isPreviewing ||
+                  isDownloadingTemplate
+                }
+              >
+                <Upload className="mr-2 h-4 w-4" />
+                {isPreviewing ? "A analisar..." : "Pré-visualizar leituras"}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {importPreview && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Rever leituras antes de registar</CardTitle>
+            <CardDescription>
+              Confirme o cliente, contador e valores. Nenhuma leitura será
+              gravada até seleccionar “Confirmar e registar”.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!canConfirmImport && (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>
+                  O ficheiro tem erros. Corrija as linhas assinaladas e carregue
+                  novamente; a confirmação está bloqueada.
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Linha</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Contrato</TableHead>
+                    <TableHead>Contador</TableHead>
+                    <TableHead>Leitura anterior</TableHead>
+                    <TableHead>Leitura actual</TableHead>
+                    <TableHead>Consumo</TableHead>
+                    <TableHead>Validação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {importPreview.map((row) => (
+                    <TableRow
+                      key={row.rowNumber}
+                      className={row.error ? "bg-red-50" : ""}
+                    >
+                      <TableCell>{row.rowNumber}</TableCell>
+                      <TableCell>{row.clientName || "-"}</TableCell>
+                      <TableCell>{row.contractNumber ?? "-"}</TableCell>
+                      <TableCell>{row.meterNumber || "-"}</TableCell>
+                      <TableCell>{row.previousReading ?? "-"}</TableCell>
+                      <TableCell>{row.reading ?? "-"}</TableCell>
+                      <TableCell>{row.consumption ?? "-"}</TableCell>
+                      <TableCell>
+                        {row.error ? (
+                          <span className="font-medium text-red-700">
+                            {row.error}
+                          </span>
+                        ) : (
+                          <span className="text-green-700">Pronta</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isImporting || isPreviewing}
+                onClick={() => {
+                  setImportPreview(null);
+                  setCanConfirmImport(false);
+                }}
+              >
+                Cancelar revisão
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  !canConfirmImport || isImporting || isPreviewing
+                }
+                onClick={handleConfirmReadings}
+              >
+                {isImporting
+                  ? "A registar..."
+                  : `Confirmar e registar (${importPreview.length})`}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Histórico e correcção de leituras</CardTitle>
+          <CardDescription>
+            Pesquise por cliente, contacto, contrato ou contador. Edite a
+            leitura directamente na grelha; os valores posteriores e as
+            facturas sem pagamentos serão recalculados.
+          </CardDescription>
+          <form
+            onSubmit={handleHistorySearch}
+            className="grid gap-3 md:grid-cols-2 xl:grid-cols-5"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="reading-history-search">Cliente / contador</Label>
+              <Input
+                id="reading-history-search"
+                value={historySearch}
+                onChange={(event) => setHistorySearch(event.target.value)}
+                placeholder="Nome, telefone, contrato..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="reading-history-from">Data inicial</Label>
+              <Input
+                id="reading-history-from"
+                type="date"
+                value={historyStartDate}
+                onChange={(event) => setHistoryStartDate(event.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="reading-history-to">Data final</Label>
+              <Input
+                id="reading-history-to"
+                type="date"
+                value={historyEndDate}
+                onChange={(event) => setHistoryEndDate(event.target.value)}
+                required
+              />
+            </div>
+            <div className="flex items-end xl:col-span-2">
+              <Button
+                type="submit"
+                disabled={isLoadingHistory || Boolean(editingReadingId)}
+              >
+                <Search className="mr-2 h-4 w-4" />
+                {isLoadingHistory ? "A pesquisar..." : "Pesquisar leituras"}
+              </Button>
+            </div>
+          </form>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {isLoadingHistory ? (
+            <div className="py-8 text-center text-neutral-medium">
+              A carregar leituras...
+            </div>
+          ) : historyRows.length === 0 ? (
+            <div className="py-8 text-center text-neutral-medium">
+              Não existem leituras para os filtros seleccionados.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Data</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Contrato</TableHead>
+                    <TableHead>Contador</TableHead>
+                    <TableHead>Anterior (m³)</TableHead>
+                    <TableHead>Leitura actual (m³)</TableHead>
+                    <TableHead>Consumo (m³)</TableHead>
+                    <TableHead>Factura / pagamentos</TableHead>
+                    <TableHead>Notas</TableHead>
+                    <TableHead>Registado por</TableHead>
+                    <TableHead>Acção</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {historyRows.map((row) => {
+                    const isEditing = editingReadingId === row.id;
+                    const isSaving = savingReadingId === row.id;
+                    const hasInvoice = row.invoices.some(
+                      (invoice) =>
+                        !invoice.isEstimated && invoice.status !== "CANCELED",
+                    );
+                    const draftValue = Number(
+                      editingReadingValue.trim().replace(",", "."),
+                    );
+                    const displayedConsumption =
+                      isEditing && Number.isFinite(draftValue)
+                        ? draftValue - Number(row.previousReading)
+                        : Number(row.consumption);
+
+                    return (
+                      <TableRow key={row.id} className="align-top">
+                        <TableCell className="whitespace-nowrap">
+                          {new Date(row.readingDate).toLocaleDateString("pt-PT", {
+                            timeZone: "Africa/Maputo",
+                          })}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{row.contract.client.name}</div>
+                          <div className="text-xs text-neutral-medium">
+                            {row.contract.client.phone} · {row.contract.client.email}
+                          </div>
+                        </TableCell>
+                        <TableCell>{row.contract.contractNumber}</TableCell>
+                        <TableCell>{row.meter.meterNumber}</TableCell>
+                        <TableCell>
+                          {Number(row.previousReading).toLocaleString("pt-MZ")}
+                        </TableCell>
+                        <TableCell className="min-w-36">
+                          {isEditing ? (
+                            <Input
+                              type="number"
+                              min={row.previousReading}
+                              step="0.001"
+                              value={editingReadingValue}
+                              onChange={(event) =>
+                                setEditingReadingValue(event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") cancelEditingReading();
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void saveReadingCorrection(row);
+                                }
+                              }}
+                              aria-label={`Leitura actual do contador ${row.meter.meterNumber}`}
+                              autoFocus
+                            />
+                          ) : (
+                            Number(row.reading).toLocaleString("pt-MZ")
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {Number.isFinite(displayedConsumption)
+                            ? displayedConsumption.toLocaleString("pt-MZ")
+                            : "-"}
+                        </TableCell>
+                        <TableCell className="min-w-48">
+                          {row.invoices.length === 0 ? (
+                            <span className="text-neutral-medium">Sem factura</span>
+                          ) : (
+                            row.invoices.map((invoice) => (
+                              <div key={invoice.id} className="mb-1">
+                                <span className="font-medium">
+                                  {invoice.invoiceNumber}
+                                </span>
+                                <span className="text-xs text-neutral-medium">
+                                  {" "}·{" "}
+                                  {invoice.status === "PENDING" &&
+                                  new Date(invoice.dueDate) < new Date()
+                                    ? "Atrasada"
+                                    : readingInvoiceStatusLabels[invoice.status] ??
+                                      invoice.status}
+                                  {" "}
+                                  · Pago:{" "}
+                                  {Number(invoice.paidAmount).toLocaleString("pt-MZ", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}{" "}
+                                  MT / Total:{" "}
+                                  {(
+                                    Number(invoice.totalAmount) +
+                                    Number(invoice.lateFeeAmount)
+                                  ).toLocaleString("pt-MZ", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}{" "}
+                                  MT
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </TableCell>
+                        <TableCell className="min-w-48">
+                          {isEditing ? (
+                            <Input
+                              value={editingReadingNotes}
+                              onChange={(event) =>
+                                setEditingReadingNotes(event.target.value)
+                              }
+                              maxLength={2000}
+                              placeholder="Notas"
+                              aria-label={`Notas da leitura do contador ${row.meter.meterNumber}`}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") cancelEditingReading();
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void saveReadingCorrection(row);
+                                }
+                              }}
+                            />
+                          ) : (
+                            row.notes || "-"
+                          )}
+                        </TableCell>
+                        <TableCell>{row.recordedBy.name}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {session.user.role === "ADMIN" &&
+                            (isEditing ? (
+                              <div className="flex gap-1">
+                                <Button
+                                  size="sm"
+                                  onClick={() => void saveReadingCorrection(row)}
+                                  disabled={isSaving}
+                                  aria-label="Guardar correcção"
+                                >
+                                  <Save className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={cancelEditingReading}
+                                  disabled={isSaving}
+                                  aria-label="Cancelar correcção"
+                                >
+                                  <X className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => startEditingReading(row)}
+                                disabled={Boolean(savingReadingId) || hasInvoice}
+                                title={
+                                  hasInvoice
+                                    ? "Esta leitura já foi facturada e não pode ser corrigida."
+                                    : "Editar leitura"
+                                }
+                              >
+                                <Pencil className="mr-1 h-4 w-4" />
+                                Editar
+                              </Button>
+                            ))}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-neutral-medium">
+              {historyPagination.total} leituras · página {historyPagination.page} de{" "}
+              {Math.max(historyPagination.totalPages, 1)}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  isLoadingHistory ||
+                  historyPagination.page <= 1 ||
+                  Boolean(editingReadingId)
+                }
+                onClick={() =>
+                  void loadReadingHistory(historyPagination.page - 1)
+                }
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" />
+                Anterior
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  isLoadingHistory ||
+                  historyPagination.page >= historyPagination.totalPages ||
+                  Boolean(editingReadingId)
+                }
+                onClick={() =>
+                  void loadReadingHistory(historyPagination.page + 1)
+                }
+              >
+                Seguinte
+                <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

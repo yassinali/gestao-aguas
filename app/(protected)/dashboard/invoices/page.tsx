@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   Card,
@@ -30,6 +29,14 @@ import { Button } from "@/components/ui/button";
 import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { InvoicePDFButton } from "@/components/invoice-pdf-button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface Invoice {
   id: string;
@@ -52,44 +59,119 @@ interface PaginationData {
   limit: number;
 }
 
+interface AutomaticInvoicePreview {
+  month: string;
+  monthLabel: string;
+  readingsAvailable: number;
+  readingsToInvoice: number;
+  metersWithoutReadings: number;
+  alreadyInvoiced: number;
+}
+
 export default function InvoicesHistoryPage() {
-  const router = useRouter();
   const { data: session } = useSessionData();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState<PaginationData | null>(null);
+  const [invoicePreview, setInvoicePreview] =
+    useState<AutomaticInvoicePreview | null>(null);
+  const [isPreviewingInvoices, setIsPreviewingInvoices] = useState(false);
+  const [isGeneratingInvoices, setIsGeneratingInvoices] = useState(false);
+  const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState(false);
 
-  useEffect(() => {
+  const fetchInvoices = useCallback(async () => {
     if (
       !session?.user ||
       (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
     )
       return;
 
-    const fetchInvoices = async () => {
-      try {
-        const response = await fetch(
-          `/api/admin/invoices/list?status=${statusFilter}&page=${currentPage}`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          setInvoices(data.invoices || []);
-          setPagination(data.pagination);
-        } else {
-          toast("Erro ao carregar facturas");
-        }
-      } catch (error) {
-        console.error("Error fetching invoices:", error);
-        toast("Erro ao carregar facturas");
-      } finally {
-        setIsLoading(false);
+    setIsLoading(true);
+    try {
+      const response = await fetch(
+        `/api/admin/invoices/list?status=${statusFilter}&page=${currentPage}`,
+      );
+      if (response.ok) {
+        const data = await response.json();
+        setInvoices(data.invoices || []);
+        setPagination(data.pagination);
+      } else {
+        toast.error("Erro ao carregar facturas");
       }
-    };
-
-    fetchInvoices();
+    } catch (error) {
+      console.error("Error fetching invoices:", error);
+      toast.error("Erro ao carregar facturas");
+    } finally {
+      setIsLoading(false);
+    }
   }, [session, statusFilter, currentPage]);
+
+  useEffect(() => {
+    void fetchInvoices();
+  }, [fetchInvoices]);
+
+  const handlePrepareAutomaticInvoices = async () => {
+    setIsPreviewingInvoices(true);
+    try {
+      const response = await fetch("/api/admin/invoices/automatic", {
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível verificar as leituras.");
+      }
+
+      setInvoicePreview(data);
+      if (data.readingsToInvoice === 0 && data.metersWithoutReadings === 0) {
+        toast("Não há facturas por gerar para o mês actual.");
+        return;
+      }
+      setIsInvoiceDialogOpen(true);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível verificar as leituras.",
+      );
+    } finally {
+      setIsPreviewingInvoices(false);
+    }
+  };
+
+  const handleGenerateAutomaticInvoices = async (
+    includeWithoutReadings: boolean,
+  ) => {
+    setIsGeneratingInvoices(true);
+    try {
+      const response = await fetch("/api/admin/invoices/automatic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ includeWithoutReadings }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível gerar as facturas.");
+      }
+
+      const summary = [
+        `${data.readingsInvoiced} factura(s) de leituras`,
+        `${data.estimatesCreated} estimativa(s)`,
+      ].join("; ");
+      toast.success(`Facturação concluída: ${summary}.`);
+      setIsInvoiceDialogOpen(false);
+      await fetchInvoices();
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível gerar as facturas.",
+      );
+    } finally {
+      setIsGeneratingInvoices(false);
+    }
+  };
 
   const getStatusColor = (status: string, isOverdue: boolean) => {
     if (isOverdue) return "bg-red-100 text-red-800";
@@ -125,12 +207,22 @@ export default function InvoicesHistoryPage() {
 
   return (
     <div className="p-8 space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-neutral-dark flex items-center gap-2">
-          <FileText className="w-8 h-8 text-primary" />
-          Histórico de Facturas
-        </h1>
-        <p className="mt-2">Consulte todas as facturas geradas</p>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-neutral-dark flex items-center gap-2">
+            <FileText className="w-8 h-8 text-primary" />
+            Histórico de Facturas
+          </h1>
+          <p className="mt-2">Consulte todas as facturas geradas</p>
+        </div>
+        {(session?.user.role === "ADMIN" || session?.user.role === "CASHIER") && (
+          <Button
+            onClick={handlePrepareAutomaticInvoices}
+            disabled={isPreviewingInvoices || isGeneratingInvoices}
+          >
+            {isPreviewingInvoices ? "A verificar leituras..." : "Facturação automática"}
+          </Button>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -324,6 +416,66 @@ export default function InvoicesHistoryPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={isInvoiceDialogOpen}
+        onOpenChange={(open) => {
+          if (!isGeneratingInvoices) setIsInvoiceDialogOpen(open);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Facturar {invoicePreview?.monthLabel ?? "o mês actual"}
+            </DialogTitle>
+            <DialogDescription>
+              O sistema verificou as leituras e as facturas existentes para
+              evitar duplicações.
+            </DialogDescription>
+          </DialogHeader>
+          {invoicePreview && (
+            <div className="space-y-2 rounded-md bg-muted p-4 text-sm">
+              <p>
+                Leituras encontradas: <strong>{invoicePreview.readingsAvailable}</strong>
+              </p>
+              <p>
+                Leituras prontas para facturar:{" "}
+                <strong>{invoicePreview.readingsToInvoice}</strong>
+              </p>
+              <p>
+                Contadores sem leitura:{" "}
+                <strong>{invoicePreview.metersWithoutReadings}</strong>
+              </p>
+              <p>
+                Já facturados ou estimados:{" "}
+                <strong>{invoicePreview.alreadyInvoiced}</strong>
+              </p>
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Deseja incluir também os contadores sem leitura? Nesse caso, será
+            criada uma estimativa com base nas últimas facturas reais; sem
+            histórico, aplica-se o encargo mínimo.
+          </p>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => handleGenerateAutomaticInvoices(false)}
+              disabled={isGeneratingInvoices}
+            >
+              Só com leitura
+            </Button>
+            <Button
+              onClick={() => handleGenerateAutomaticInvoices(true)}
+              disabled={isGeneratingInvoices}
+            >
+              {isGeneratingInvoices
+                ? "A gerar facturas..."
+                : "Incluir sem leitura"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

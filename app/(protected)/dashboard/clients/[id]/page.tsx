@@ -4,7 +4,13 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +26,24 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft, FileText, Plus } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+interface ClientReading {
+  id: string;
+  readingDate: string;
+  previousReading: number | string;
+  reading: number | string;
+  consumption: number | string;
+  notes: string | null;
+  recordedBy: { name: string };
+}
 
 interface Meter {
   id: string;
@@ -34,6 +58,57 @@ interface Meter {
   replacedById?: string | null;
   replacedByUserId?: string | null;
   replacementReason?: string | null;
+  readings: ClientReading[];
+}
+
+interface ClientInvoice {
+  id: string;
+  invoiceNumber: string;
+  previousReading: number | string;
+  currentReading: number | string;
+  consumption: number | string;
+  baseCharge: number | string;
+  unitPrice: number | string;
+  totalAmount: number | string;
+  lateFeeAmount: number | string;
+  isEstimated: boolean;
+  estimatedForPeriod: string | null;
+  issuanceDate: string;
+  dueDate: string;
+  status: string;
+  notes: string | null;
+  meter: { meterNumber: string } | null;
+  issuedBy: { name: string };
+  payments: { amount: number | string }[];
+}
+
+interface ClientPayment {
+  id: string;
+  amount: number | string;
+  paymentMethod: string;
+  paymentReference: string | null;
+  receiptNumber: string;
+  paymentDate: string;
+  notes: string | null;
+  recordedBy: { name: string };
+  invoice: {
+    invoiceNumber: string;
+    totalAmount: number | string;
+    lateFeeAmount: number | string;
+    status: string;
+  };
+}
+
+interface ClientCutNotice {
+  id: string;
+  cycleKey: string;
+  debtAmount: number | string;
+  overdueInvoiceCount: number;
+  overdueDays: number;
+  status: string;
+  deliveredAt: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
 }
 
 interface Client {
@@ -44,12 +119,53 @@ interface Client {
   address: string;
   isActive: boolean;
   connectionDate: string;
+  createdBy: { name: string; email: string };
   contracts: {
     id: string;
     contractNumber: number;
+    isActive: boolean;
+    startDate: string;
+    endDate: string | null;
     meters: Meter[];
   }[];
+  invoices: ClientInvoice[];
+  payments: ClientPayment[];
+  cutNotices: ClientCutNotice[];
 }
+
+const formatMoney = (value: number | string) =>
+  `${Number(value).toLocaleString("pt-MZ", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} MT`;
+
+const formatDate = (value: string | null) =>
+  value
+    ? new Date(value).toLocaleDateString("pt-PT", {
+        timeZone: "Africa/Maputo",
+      })
+    : "-";
+
+const invoiceStatusLabels: Record<string, string> = {
+  PENDING: "Pendente",
+  PAID: "Paga",
+  OVERDUE: "Atrasada",
+  CANCELED: "Cancelada",
+};
+
+const paymentMethodLabels: Record<string, string> = {
+  CASH: "Dinheiro",
+  CARD: "Cartão",
+  BANK_TRANSFER: "Transferência bancária",
+  EMOLA: "e-Mola",
+  MPESA: "M-Pesa",
+};
+
+const cutNoticeStatusLabels: Record<string, string> = {
+  PENDING: "Pendente",
+  DELIVERED: "Entregue",
+  RESOLVED: "Resolvido",
+};
 
 export default function ClientDetailsPage() {
   const { data: session } = useSessionData();
@@ -76,10 +192,9 @@ export default function ClientDetailsPage() {
   const fetchClientDetails = async () => {
     try {
       const response = await fetch(`/api/admin/clients/${clientId}`);
-      if (response.ok) {
-        const data = await response.json();
-        setClient(data.client);
-      }
+      if (!response.ok) throw new Error("Não foi possível carregar o cliente.");
+      const data = await response.json();
+      setClient(data.client);
     } catch (error) {
       console.error("Failed to fetch client details:", error);
       toast("Erro ao carregar dados do cliente");
@@ -146,14 +261,51 @@ export default function ClientDetailsPage() {
     return <div className="p-8 text-center">Cliente não encontrado</div>;
   }
 
-  const currentMeter =
-    client.contracts?.[0]?.meters?.find((m) => m.isCurrentMeter) || null;
-
-  const replacedMeters =
-    client.contracts?.[0]?.meters?.filter((m) => !m.isCurrentMeter) || [];
-
-  const activeMeters =
-    client.contracts?.[0]?.meters?.filter((m) => m.isCurrentMeter) || [];
+  const meters =
+    client.contracts?.flatMap((contract) =>
+      contract.meters.map((meter) => ({
+        ...meter,
+        contractNumber: contract.contractNumber,
+      })),
+    ) || [];
+  const currentMeter = meters.find((meter) => meter.isCurrentMeter) || null;
+  const replacedMeters = meters.filter((meter) => !meter.isCurrentMeter);
+  const activeMeters = meters.filter((meter) => meter.isCurrentMeter);
+  const readings = meters
+    .flatMap((meter) =>
+      meter.readings.map((reading) => ({
+        ...reading,
+        meterNumber: meter.meterNumber,
+        contractNumber: meter.contractNumber,
+      })),
+    )
+    .sort(
+      (first, second) =>
+        new Date(second.readingDate).getTime() -
+        new Date(first.readingDate).getTime(),
+    );
+  const invoices = client.invoices ?? [];
+  const payments = client.payments ?? [];
+  const billableInvoices = invoices.filter(
+    (invoice) => invoice.status !== "CANCELED",
+  );
+  const totalPaid = payments.reduce(
+    (sum, payment) => sum + Number(payment.amount),
+    0,
+  );
+  const outstandingBalance = billableInvoices.reduce((sum, invoice) => {
+    const paid = invoice.payments.reduce(
+      (invoicePaid, payment) => invoicePaid + Number(payment.amount),
+      0,
+    );
+    return (
+      sum +
+      Math.max(
+        0,
+        Number(invoice.totalAmount) + Number(invoice.lateFeeAmount) - paid,
+      )
+    );
+  }, 0);
 
   return (
     <div className="p-8 space-y-6">
@@ -172,6 +324,40 @@ export default function ClientDetailsPage() {
         <h1 className="text-3xl font-bold text-neutral-dark">
           {client.name}{" "}
         </h1>{" "}
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Facturas emitidas</CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {billableInvoices.length}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Leituras registadas</CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {readings.length}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Total pago</CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold text-green-700">
+            {formatMoney(totalPaid)}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Saldo em dívida</CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold text-red-700">
+            {formatMoney(outstandingBalance)}
+          </CardContent>
+        </Card>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card className="md:col-span-2">
@@ -219,7 +405,23 @@ export default function ClientDetailsPage() {
                   Data de Registo
                 </Label>
                 <p className="text-neutral-dark">
-                  {new Date(client.connectionDate).toLocaleDateString("pt-PT")}
+                  {formatDate(client.connectionDate)}
+                </p>
+              </div>
+              <div>
+                <Label className="text-sm font-semibold text-neutral-medium">
+                  Registado por
+                </Label>
+                <p className="text-neutral-dark">
+                  {client.createdBy.name} ({client.createdBy.email})
+                </p>
+              </div>
+              <div>
+                <Label className="text-sm font-semibold text-neutral-medium">
+                  Contratos
+                </Label>
+                <p className="text-neutral-dark">
+                  {client.contracts.length}
                 </p>
               </div>
             </div>
@@ -273,7 +475,7 @@ export default function ClientDetailsPage() {
       <Tabs defaultValue="all" className="w-full">
         <TabsList>
           <TabsTrigger value="all" className="cursor-pointer">
-            Todos os Contadores ({client.contracts[0].meters?.length || 0})
+            Todos os Contadores ({meters.length})
           </TabsTrigger>
           <TabsTrigger value="current" className="cursor-pointer">
             Actual
@@ -366,9 +568,8 @@ export default function ClientDetailsPage() {
             </Dialog>
           </div>
           <div className="space-y-2">
-            {client.contracts[0].meters &&
-            client.contracts[0].meters.length > 0 ? (
-              client.contracts[0].meters.map((meter) => (
+            {meters.length > 0 ? (
+              meters.map((meter) => (
                 <Card key={meter.id}>
                   <CardContent className="pt-6">
                     <div className="flex items-start justify-between">
@@ -379,6 +580,9 @@ export default function ClientDetailsPage() {
                           </p>
                           <p className="text-sm ">
                             Série: {meter.serialNumber}
+                          </p>
+                          <p className="text-sm">
+                            Contrato: {meter.contractNumber}
                           </p>
                         </div>
                         <p className="text-xs ">
@@ -520,6 +724,268 @@ export default function ClientDetailsPage() {
           )}
         </TabsContent>
       </Tabs>
+      <Card>
+        <CardHeader>
+          <CardTitle>Contratos</CardTitle>
+          <CardDescription>Contratos actuais e anteriores deste cliente</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {client.contracts.length === 0 ? (
+            <p className="text-sm text-neutral-medium">Nenhum contrato registado.</p>
+          ) : (
+            client.contracts.map((contract) => (
+              <div
+                key={contract.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
+              >
+                <div>
+                  <p className="font-medium">Contrato {contract.contractNumber}</p>
+                  <p className="text-sm text-neutral-medium">
+                    Início: {formatDate(contract.startDate)}
+                    {contract.endDate ? ` · Fim: ${formatDate(contract.endDate)}` : ""}
+                  </p>
+                  <p className="text-sm text-neutral-medium">
+                    Contadores: {contract.meters.map((meter) => meter.meterNumber).join(", ") || "Nenhum"}
+                  </p>
+                </div>
+                <Badge className={contract.isActive ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-800"}>
+                  {contract.isActive ? "Activo" : "Inactivo"}
+                </Badge>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Histórico de leituras</CardTitle>
+          <CardDescription>Leituras registadas em todos os contadores do cliente</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {readings.length === 0 ? (
+            <p className="py-4 text-center text-sm text-neutral-medium">Nenhuma leitura registada.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Data</TableHead>
+                    <TableHead>Contrato</TableHead>
+                    <TableHead>Contador</TableHead>
+                    <TableHead>Anterior (m³)</TableHead>
+                    <TableHead>Actual (m³)</TableHead>
+                    <TableHead>Consumo (m³)</TableHead>
+                    <TableHead>Registado por</TableHead>
+                    <TableHead>Notas</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {readings.map((reading) => (
+                    <TableRow key={reading.id}>
+                      <TableCell>{formatDate(reading.readingDate)}</TableCell>
+                      <TableCell>{reading.contractNumber}</TableCell>
+                      <TableCell>{reading.meterNumber}</TableCell>
+                      <TableCell>{Number(reading.previousReading).toLocaleString("pt-MZ")}</TableCell>
+                      <TableCell>{Number(reading.reading).toLocaleString("pt-MZ")}</TableCell>
+                      <TableCell>{Number(reading.consumption).toLocaleString("pt-MZ")}</TableCell>
+                      <TableCell>{reading.recordedBy.name}</TableCell>
+                      <TableCell>{reading.notes || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Facturação</CardTitle>
+          <CardDescription>Facturas, valores cobrados, pagamentos e saldo por factura</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {invoices.length === 0 ? (
+            <p className="py-4 text-center text-sm text-neutral-medium">Nenhuma factura registada.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Factura</TableHead>
+                    <TableHead>Contador</TableHead>
+                    <TableHead>Leituras (anterior → actual)</TableHead>
+                    <TableHead>Consumo</TableHead>
+                    <TableHead>Total</TableHead>
+                    <TableHead>Pago</TableHead>
+                    <TableHead>Em dívida</TableHead>
+                    <TableHead>Emissão / vencimento</TableHead>
+                    <TableHead>Estado</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {invoices.map((invoice) => {
+                    const total = Number(invoice.totalAmount) + Number(invoice.lateFeeAmount);
+                    const paid = invoice.payments.reduce(
+                      (sum, payment) => sum + Number(payment.amount),
+                      0,
+                    );
+                    const balance =
+                      invoice.status === "CANCELED" ? 0 : Math.max(0, total - paid);
+
+                    return (
+                      <TableRow key={invoice.id}>
+                        <TableCell className="font-medium">
+                          <div>{invoice.invoiceNumber}</div>
+                          {invoice.isEstimated && <Badge variant="outline">Estimativa</Badge>}
+                          {invoice.estimatedForPeriod && (
+                            <div className="text-xs text-neutral-medium">
+                              Período: {formatDate(invoice.estimatedForPeriod)}
+                            </div>
+                          )}
+                          <div className="text-xs text-neutral-medium">
+                            Emitida por {invoice.issuedBy.name}
+                          </div>
+                          {invoice.notes && (
+                            <div className="text-xs text-neutral-medium">
+                              {invoice.notes}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell>{invoice.meter?.meterNumber ?? "-"}</TableCell>
+                        <TableCell>
+                          {Number(invoice.previousReading).toLocaleString("pt-MZ")} →{" "}
+                          {Number(invoice.currentReading).toLocaleString("pt-MZ")}
+                        </TableCell>
+                        <TableCell>{Number(invoice.consumption).toLocaleString("pt-MZ")} m³</TableCell>
+                        <TableCell>
+                          <div>{formatMoney(total)}</div>
+                          <div className="text-xs text-neutral-medium">
+                            Base {formatMoney(invoice.baseCharge)} · {formatMoney(invoice.unitPrice)}/m³
+                          </div>
+                        </TableCell>
+                        <TableCell>{formatMoney(paid)}</TableCell>
+                        <TableCell>{formatMoney(balance)}</TableCell>
+                        <TableCell>
+                          {formatDate(invoice.issuanceDate)} / {formatDate(invoice.dueDate)}
+                        </TableCell>
+                        <TableCell>
+                          {invoice.status === "PENDING" &&
+                          balance > 0 &&
+                          new Date(invoice.dueDate) < new Date()
+                            ? "Atrasada"
+                            : invoiceStatusLabels[invoice.status] ?? invoice.status}
+                          {invoice.lateFeeAmount && Number(invoice.lateFeeAmount) > 0
+                            ? ` · Multa ${formatMoney(invoice.lateFeeAmount)}`
+                            : ""}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          <div className="mt-4">
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/dashboard/clients/${client.id}/invoices`}>
+                <FileText className="mr-2 h-4 w-4" />
+                Abrir histórico de facturas
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Pagamentos recebidos</CardTitle>
+          <CardDescription>Recibos e detalhes de cada pagamento registado</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {payments.length === 0 ? (
+            <p className="py-4 text-center text-sm text-neutral-medium">Nenhum pagamento registado.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Data</TableHead>
+                    <TableHead>Recibo</TableHead>
+                    <TableHead>Factura</TableHead>
+                    <TableHead>Valor</TableHead>
+                    <TableHead>Método</TableHead>
+                    <TableHead>Referência</TableHead>
+                    <TableHead>Recebido por</TableHead>
+                    <TableHead>Notas</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {payments.map((payment) => (
+                    <TableRow key={payment.id}>
+                      <TableCell>{formatDate(payment.paymentDate)}</TableCell>
+                      <TableCell className="font-medium">{payment.receiptNumber}</TableCell>
+                      <TableCell>{payment.invoice.invoiceNumber}</TableCell>
+                      <TableCell>{formatMoney(payment.amount)}</TableCell>
+                      <TableCell>
+                        {paymentMethodLabels[payment.paymentMethod] ??
+                          payment.paymentMethod}
+                      </TableCell>
+                      <TableCell>{payment.paymentReference || "-"}</TableCell>
+                      <TableCell>{payment.recordedBy.name}</TableCell>
+                      <TableCell>{payment.notes || "-"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {client.cutNotices.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Avisos de corte</CardTitle>
+            <CardDescription>Histórico de avisos de dívida associados ao cliente</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Ciclo</TableHead>
+                    <TableHead>Data</TableHead>
+                    <TableHead>Dívida</TableHead>
+                    <TableHead>Facturas em atraso</TableHead>
+                    <TableHead>Dias em atraso</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Entregue / resolvido</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {client.cutNotices.map((notice) => (
+                    <TableRow key={notice.id}>
+                      <TableCell>{notice.cycleKey}</TableCell>
+                      <TableCell>{formatDate(notice.createdAt)}</TableCell>
+                      <TableCell>{formatMoney(notice.debtAmount)}</TableCell>
+                      <TableCell>{notice.overdueInvoiceCount}</TableCell>
+                      <TableCell>{notice.overdueDays}</TableCell>
+                      <TableCell>
+                        {cutNoticeStatusLabels[notice.status] ?? notice.status}
+                      </TableCell>
+                      <TableCell>
+                        {formatDate(notice.deliveredAt)} / {formatDate(notice.resolvedAt)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

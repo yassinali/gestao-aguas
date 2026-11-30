@@ -65,7 +65,7 @@ const REPORTS: Record<Exclude<ReportType, "notices">, {
   columns: ReportColumn[];
 }> = {
   debtors: {
-    title: "Devedores e antiguidade da dívida",
+    title: "Clientes com valores por pagar e dias em atraso",
     dateLabel: "Situação actual de todas as faturas em atraso",
     totalLabel: "Dívida em atraso",
     columns: [

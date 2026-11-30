@@ -9,6 +9,10 @@ import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import {
+  DUPLICATE_CLIENT_EMAIL_ERROR,
+  isDuplicateClientEmailError,
+} from "@/lib/client-email";
 
 export async function GET(request: Request) {
   try {
@@ -151,6 +155,19 @@ export async function POST(request: Request) {
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para o cliente." }, { status: 400 });
     }
+    const duplicateEmail = await prisma.client.findFirst({
+      where: {
+        companyId,
+        email: { equals: email, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (duplicateEmail) {
+      return NextResponse.json(
+        { error: DUPLICATE_CLIENT_EMAIL_ERROR, code: "CLIENT_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
     if (!isValidMozambiquePhone(phone)) {
       return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 });
     }
@@ -199,7 +216,13 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(client);
-  } catch (error: any) {
+  } catch (error) {
+    if (isDuplicateClientEmailError(error)) {
+      return NextResponse.json(
+        { error: DUPLICATE_CLIENT_EMAIL_ERROR, code: "CLIENT_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
     console.error("Error creating client:", error);
     return NextResponse.json(
       { error: "Erro ao criar cliente" },

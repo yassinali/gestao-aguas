@@ -9,6 +9,10 @@ import {
   MOZAMBIQUE_PHONE_ERROR,
   isValidMozambiquePhone,
 } from "@/lib/mozambique-contact";
+import {
+  DUPLICATE_CLIENT_EMAIL_ERROR,
+  isDuplicateClientEmailError,
+} from "@/lib/client-email";
 
 export async function PUT(
   request: NextRequest,
@@ -52,6 +56,21 @@ export async function PUT(
     const existingClient = await prisma.client.findFirst({ where: { id, companyId }, select: { id: true } });
     if (!existingClient) return NextResponse.json({ error: "Client not found" }, { status: 404 });
 
+    const duplicateEmail = await prisma.client.findFirst({
+      where: {
+        companyId,
+        id: { not: existingClient.id },
+        email: { equals: email, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (duplicateEmail) {
+      return NextResponse.json(
+        { error: DUPLICATE_CLIENT_EMAIL_ERROR, code: "CLIENT_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
+
     const client = await prisma.client.update({
       where: { id: existingClient.id },
       data: {
@@ -77,6 +96,12 @@ export async function PUT(
 
     return NextResponse.json({ client });
   } catch (error) {
+    if (isDuplicateClientEmailError(error)) {
+      return NextResponse.json(
+        { error: DUPLICATE_CLIENT_EMAIL_ERROR, code: "CLIENT_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
     console.error("Error updating client:", error);
     return NextResponse.json(
       { error: "Failed to update client" },
@@ -106,14 +131,53 @@ export async function GET(
     const client = await prisma.client.findFirst({
       where: { id, companyId },
       include: {
+        createdBy: {
+          select: { id: true, name: true, email: true },
+        },
         contracts: {
           include: {
             meters: {
-              orderBy: {
-                createdAt: "desc",
+              orderBy: [{ isCurrentMeter: "desc" }, { createdAt: "desc" }],
+              include: {
+                readings: {
+                  orderBy: { readingDate: "desc" },
+                  include: {
+                    recordedBy: { select: { name: true } },
+                  },
+                },
               },
             },
           },
+        },
+        invoices: {
+          orderBy: { issuanceDate: "desc" },
+          include: {
+            meter: { select: { meterNumber: true } },
+            issuedBy: { select: { name: true } },
+            payments: {
+              orderBy: { paymentDate: "desc" },
+              include: {
+                recordedBy: { select: { name: true } },
+              },
+            },
+          },
+        },
+        payments: {
+          orderBy: { paymentDate: "desc" },
+          include: {
+            invoice: {
+              select: {
+                invoiceNumber: true,
+                totalAmount: true,
+                lateFeeAmount: true,
+                status: true,
+              },
+            },
+            recordedBy: { select: { name: true } },
+          },
+        },
+        cutNotices: {
+          orderBy: { createdAt: "desc" },
         },
       },
     });
@@ -121,8 +185,6 @@ export async function GET(
     if (!client) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 });
     }
-
-    console.log("Fetched client:", JSON.stringify(client, null, 2));
 
     return NextResponse.json({ client });
   } catch (error) {

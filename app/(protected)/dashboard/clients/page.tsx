@@ -33,8 +33,10 @@ import {
   MapPin,
   Search,
   LoaderCircle,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
+import Link from "next/link";
 import { isValidEmail } from "@/lib/email";
 import {
   MOZAMBIQUE_PHONE_ERROR,
@@ -244,7 +246,8 @@ export default function ClientsPage() {
         setEditingClient(null);
         toast("Cliente actualizado com sucesso");
       } else {
-        toast("Erro ao actualizar cliente");
+        const error = await response.json();
+        toast(error.error || "Erro ao actualizar cliente");
       }
     } catch (error) {
       console.error("Failed to update client:", error);
@@ -500,6 +503,17 @@ export default function ClientsPage() {
                         </Badge>
                       </div>
                       <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          asChild
+                          className="cursor-pointer"
+                        >
+                          <Link href={`/dashboard/clients/${client.id}`}>
+                            <Eye className="mr-1 h-4 w-4" />
+                            Ver ficha
+                          </Link>
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
