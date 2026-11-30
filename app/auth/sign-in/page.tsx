@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label"
 import { Droplet } from "lucide-react"
 import { signIn } from "@/lib/auth-client"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 export default function SignInPage() {
   const router = useRouter()
@@ -33,7 +34,15 @@ export default function SignInPage() {
       if (result.error) {
         setError(result.error.message || "Falha no início de sessão")
       } else {
-        router.push("/dashboard")
+        const callbackURL = new URLSearchParams(window.location.search).get("callbackURL")
+        let destination = isSuperAdminEmail(email) ? "/dashboard/tickets" : "/dashboard"
+        if (callbackURL?.startsWith("/")) {
+          const callback = new URL(callbackURL, window.location.origin)
+          if (callback.origin === window.location.origin) {
+            destination = `${callback.pathname}${callback.search}${callback.hash}`
+          }
+        }
+        router.push(destination)
       }
     } catch (err) {
       setError("Ocorreu um erro. Por favor, tente novamente.")

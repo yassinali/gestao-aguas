@@ -10,6 +10,7 @@ import { signOut } from "@/lib/auth-client"
 
 interface HeaderProps {
   userRole: string
+  isSuperAdmin?: boolean
   user: {
     name?: string
     email?: string
@@ -17,7 +18,7 @@ interface HeaderProps {
   }
 }
 
-export function Header({ user, userRole }: HeaderProps) {
+export function Header({ user, userRole, isSuperAdmin = false }: HeaderProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   return (
@@ -32,6 +33,7 @@ export function Header({ user, userRole }: HeaderProps) {
           <SheetTitle className="sr-only">Menu de navegação</SheetTitle>
           <Sidebar
             userRole={userRole}
+            isSuperAdmin={isSuperAdmin}
             className="w-full border-r-0"
             onNavigate={() => setIsMenuOpen(false)}
           />

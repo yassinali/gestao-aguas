@@ -3,21 +3,25 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift } from "lucide-react"
+import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/lib/auth-client"
 
 interface SidebarProps {
   userRole: string
+  isSuperAdmin?: boolean
   className?: string
   onNavigate?: () => void
 }
 
-export function Sidebar({ userRole, className, onNavigate }: SidebarProps) {
+export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate }: SidebarProps) {
   const pathname = usePathname()
 
   const getMenuItems = () => {
-    const commonItems = [{ href: "/dashboard", label: "Painel", icon: BarChart3 }]
+    const commonItems = [
+      { href: "/dashboard", label: "Painel", icon: BarChart3 },
+      { href: "/dashboard/tickets", label: "Suporte", icon: LifeBuoy },
+    ]
 
     const adminItems = [
       ...commonItems,
@@ -49,6 +53,9 @@ export function Sidebar({ userRole, className, onNavigate }: SidebarProps) {
       { href: "/dashboard/my-meters", label: "Os Meus Contadores", icon: FileText },
     ]
 
+    if (isSuperAdmin) {
+      return [{ href: "/dashboard/tickets", label: "Gestão de tickets", icon: LifeBuoy }]
+    }
     if (userRole === "ADMIN") return adminItems
     if (userRole === "CASHIER") return cashierItems
     return clientItems

@@ -1,10 +1,11 @@
 "use client";
 
 import type React from "react";
-import { redirect } from "next/navigation";
+import { redirect, usePathname } from "next/navigation";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Header } from "@/components/dashboard/header";
 import { useSessionData } from "@/lib/hooks/useSessionData";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -15,6 +16,7 @@ type SubscriptionNotice = {
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { data: session, isPending } = useSessionData();
+  const pathname = usePathname();
   const [subscription, setSubscription] = useState<SubscriptionNotice | null>(null);
 
   useEffect(() => {
@@ -36,11 +38,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   if (!session) {
-    redirect("/auth/sign-in");
+    redirect(`/auth/sign-in?callbackURL=${encodeURIComponent(pathname)}`);
   }
 
-  if (!session.user.companyId) {
+  const isSuperAdmin = isSuperAdminEmail(session.user.email);
+
+  if (!session.user.companyId && !isSuperAdmin) {
     redirect("/onboarding");
+  }
+  if (isSuperAdmin && pathname === "/dashboard") {
+    redirect("/dashboard/tickets");
   }
 
   const userForHeader = {
@@ -51,9 +58,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-dvh bg-neutral-light">
-      <Sidebar userRole={session.user.role} className="hidden shrink-0 md:flex" />
+      <Sidebar userRole={session.user.role} isSuperAdmin={isSuperAdmin} className="hidden shrink-0 md:flex" />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header user={userForHeader} userRole={session.user.role} />
+        <Header user={userForHeader} userRole={session.user.role} isSuperAdmin={isSuperAdmin} />
         {subscription && !subscription.active && !subscription.requiresOnboarding && (
           <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-8">
             <span>Plano expirado: acesso apenas para consulta.</span>

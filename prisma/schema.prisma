@@ -37,6 +37,8 @@ model User {
   accounts       Account[]
   sessions       Session[]
   metersReplaced Meter[]        @relation("MeterReplacedBy")
+  supportTickets SupportTicket[] @relation("SupportTicketCreator")
+  ticketMessages  TicketMessage[] @relation("TicketMessageSender")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -434,4 +436,51 @@ model Verification {
   updatedAt  DateTime @default(now()) @updatedAt
 
   @@map("verification")
+}
+
+enum SupportTicketStatus {
+  OPEN
+  CLOSED
+}
+
+model SupportTicket {
+  id          String              @id @default(cuid())
+  title       String
+  status      SupportTicketStatus @default(OPEN)
+  createdById String
+  createdBy   User                @relation("SupportTicketCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  closedAt    DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  messages    TicketMessage[]
+
+  @@index([createdById, createdAt])
+  @@index([status, closedAt])
+}
+
+model TicketMessage {
+  id          String             @id @default(cuid())
+  ticketId    String
+  ticket      SupportTicket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId    String
+  sender      User               @relation("TicketMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  content     String
+  attachments TicketAttachment[]
+  createdAt   DateTime           @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([senderId])
+}
+
+model TicketAttachment {
+  id           String       @id @default(cuid())
+  messageId    String
+  message      TicketMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName     String
+  mimeType     String
+  byteSize     Int
+  base64Data   String       @db.Text
+  createdAt    DateTime     @default(now())
+
+  @@index([messageId])
 }
