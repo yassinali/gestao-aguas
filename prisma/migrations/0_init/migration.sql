@@ -1,40 +1,98 @@
--- CreateEnum
-CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'CASHIER', 'CLIENT');
+-- CreateSchema
+CREATE SCHEMA IF NOT EXISTS "public";
 
 -- CreateEnum
-CREATE TYPE "MeterStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DAMAGED', 'REPLACED');
+CREATE TYPE "public"."InvoiceStatus" AS ENUM ('PENDING', 'PAID', 'OVERDUE', 'CANCELED');
 
 -- CreateEnum
-CREATE TYPE "InvoiceStatus" AS ENUM ('PENDING', 'PAID', 'OVERDUE', 'CANCELED');
+CREATE TYPE "public"."MeterStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DAMAGED', 'REPLACED');
 
 -- CreateEnum
-CREATE TYPE "PaymentMethod" AS ENUM ('CASH', 'CARD', 'BANK_TRANSFER', 'EMOLA', 'MPESA');
+CREATE TYPE "public"."PaymentMethod" AS ENUM ('CASH', 'CARD', 'BANK_TRANSFER', 'EMOLA', 'MPESA');
 
 -- CreateEnum
-CREATE TYPE "SupportTicketStatus" AS ENUM ('OPEN', 'CLOSED');
+CREATE TYPE "public"."UserRole" AS ENUM ('ADMIN', 'CASHIER', 'CLIENT');
 
 -- CreateTable
-CREATE TABLE "user" (
+CREATE TABLE "public"."Company" (
     "id" TEXT NOT NULL,
-    "email" TEXT NOT NULL,
-    "emailVerified" BOOLEAN NOT NULL DEFAULT true,
     "name" TEXT NOT NULL,
-    "image" TEXT,
-    "role" "UserRole" NOT NULL DEFAULT 'CLIENT',
-    "companyId" TEXT,
-    "phone" TEXT,
-    "address" TEXT,
-    "city" TEXT,
-    "province" TEXT,
-    "postalCode" TEXT,
+    "taxId" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "phone" TEXT NOT NULL,
+    "address" TEXT NOT NULL,
+    "city" TEXT NOT NULL,
+    "province" TEXT NOT NULL,
+    "acceptCash" BOOLEAN NOT NULL DEFAULT true,
+    "acceptCard" BOOLEAN NOT NULL DEFAULT false,
+    "acceptBankTransfer" BOOLEAN NOT NULL DEFAULT true,
+    "acceptEmola" BOOLEAN NOT NULL DEFAULT false,
+    "acceptMpesa" BOOLEAN NOT NULL DEFAULT false,
+    "bankName" TEXT,
+    "bankAccount" TEXT,
+    "bankCode" TEXT,
+    "minimumCharge" DECIMAL(65,30) NOT NULL DEFAULT 300,
+    "minimumCubicMeters" INTEGER NOT NULL DEFAULT 5,
+    "pricePerCubicMeter" DECIMAL(65,30) NOT NULL DEFAULT 100,
+    "logo" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
+    "billingDay" INTEGER NOT NULL DEFAULT 27,
+    "enableEstimatedInvoices" BOOLEAN NOT NULL DEFAULT true,
+    "estimatedInvoiceSampleSize" INTEGER NOT NULL DEFAULT 4,
+    "lateFeePercentage" DECIMAL(5,2) NOT NULL DEFAULT 0,
+    "paidUntil" TIMESTAMP(3),
+    "trialEndsAt" TIMESTAMP(3),
 
-    CONSTRAINT "user_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "Company_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
-CREATE TABLE "account" (
+CREATE TABLE "public"."Log" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT,
+    "userId" TEXT,
+    "action" TEXT NOT NULL,
+    "entity" TEXT NOT NULL,
+    "entityId" TEXT,
+    "description" TEXT,
+    "ipAddress" TEXT,
+    "userAgent" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Log_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "public"."VerificationToken" (
+    "id" TEXT NOT NULL,
+    "identifier" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "VerificationToken_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "public"."_ClientToInvoice" (
+    "A" TEXT NOT NULL,
+    "B" TEXT NOT NULL,
+
+    CONSTRAINT "_ClientToInvoice_AB_pkey" PRIMARY KEY ("A","B")
+);
+
+-- CreateTable
+CREATE TABLE "public"."_ClientToMeterReading" (
+    "A" TEXT NOT NULL,
+    "B" TEXT NOT NULL,
+
+    CONSTRAINT "_ClientToMeterReading_AB_pkey" PRIMARY KEY ("A","B")
+);
+
+-- CreateTable
+CREATE TABLE "public"."account" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "providerId" TEXT NOT NULL,
@@ -55,69 +113,7 @@ CREATE TABLE "account" (
 );
 
 -- CreateTable
-CREATE TABLE "session" (
-    "id" TEXT NOT NULL,
-    "userId" TEXT NOT NULL,
-    "expiresAt" TIMESTAMP(3) NOT NULL,
-    "ipAddress" TEXT,
-    "userAgent" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-    "token" TEXT NOT NULL,
-
-    CONSTRAINT "session_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "VerificationToken" (
-    "id" TEXT NOT NULL,
-    "identifier" TEXT NOT NULL,
-    "token" TEXT NOT NULL,
-    "expiresAt" TIMESTAMP(3) NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "VerificationToken_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "Company" (
-    "id" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
-    "taxId" TEXT NOT NULL,
-    "email" TEXT NOT NULL,
-    "phone" TEXT NOT NULL,
-    "address" TEXT NOT NULL,
-    "city" TEXT NOT NULL,
-    "province" TEXT NOT NULL,
-    "trialEndsAt" TIMESTAMP(3),
-    "paidUntil" TIMESTAMP(3),
-    "referralCode" TEXT NOT NULL,
-    "referredByCompanyId" TEXT,
-    "acceptCash" BOOLEAN NOT NULL DEFAULT true,
-    "acceptCard" BOOLEAN NOT NULL DEFAULT false,
-    "acceptBankTransfer" BOOLEAN NOT NULL DEFAULT true,
-    "acceptEmola" BOOLEAN NOT NULL DEFAULT false,
-    "acceptMpesa" BOOLEAN NOT NULL DEFAULT false,
-    "bankName" TEXT,
-    "bankAccount" TEXT,
-    "bankCode" TEXT,
-    "minimumCharge" DECIMAL(65,30) NOT NULL DEFAULT 300,
-    "minimumCubicMeters" INTEGER NOT NULL DEFAULT 5,
-    "pricePerCubicMeter" DECIMAL(65,30) NOT NULL DEFAULT 100,
-    "enableEstimatedInvoices" BOOLEAN NOT NULL DEFAULT true,
-    "billingDay" INTEGER NOT NULL DEFAULT 27,
-    "estimatedInvoiceSampleSize" INTEGER NOT NULL DEFAULT 4,
-    "lateFeePercentage" DECIMAL(5,2) NOT NULL DEFAULT 0,
-    "logo" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "Company_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "clients" (
+CREATE TABLE "public"."clients" (
     "id" TEXT NOT NULL,
     "companyId" TEXT NOT NULL,
     "email" TEXT NOT NULL,
@@ -134,7 +130,7 @@ CREATE TABLE "clients" (
 );
 
 -- CreateTable
-CREATE TABLE "contracts" (
+CREATE TABLE "public"."contracts" (
     "id" TEXT NOT NULL,
     "companyId" TEXT NOT NULL,
     "clientId" TEXT NOT NULL,
@@ -149,13 +145,41 @@ CREATE TABLE "contracts" (
 );
 
 -- CreateTable
-CREATE TABLE "meters" (
+CREATE TABLE "public"."invoices" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "contractId" TEXT NOT NULL,
+    "meterId" TEXT NOT NULL,
+    "invoiceNumber" TEXT NOT NULL,
+    "previousReading" DECIMAL(65,30) NOT NULL,
+    "currentReading" DECIMAL(65,30) NOT NULL,
+    "consumption" DECIMAL(65,30) NOT NULL,
+    "baseCharge" DECIMAL(65,30) NOT NULL,
+    "unitPrice" DECIMAL(65,30) NOT NULL,
+    "totalAmount" DECIMAL(65,30) NOT NULL,
+    "issuanceDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "dueDate" TIMESTAMP(3) NOT NULL,
+    "status" "public"."InvoiceStatus" NOT NULL DEFAULT 'PENDING',
+    "notes" TEXT,
+    "issuedById" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "estimatedForPeriod" TIMESTAMP(3),
+    "isEstimated" BOOLEAN NOT NULL DEFAULT false,
+    "lateFeeAmount" DECIMAL(12,2) NOT NULL DEFAULT 0,
+    "lateFeeAppliedAt" TIMESTAMP(3),
+
+    CONSTRAINT "invoices_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "public"."meters" (
     "id" TEXT NOT NULL,
     "companyId" TEXT NOT NULL,
     "contractId" TEXT NOT NULL,
     "meterNumber" TEXT NOT NULL,
     "serialNumber" TEXT NOT NULL,
-    "status" "MeterStatus" NOT NULL DEFAULT 'ACTIVE',
+    "status" "public"."MeterStatus" NOT NULL DEFAULT 'ACTIVE',
     "installationDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "lastReading" DECIMAL(65,30) NOT NULL DEFAULT 0,
     "lastReadingDate" TIMESTAMP(3),
@@ -172,7 +196,26 @@ CREATE TABLE "meters" (
 );
 
 -- CreateTable
-CREATE TABLE "readings" (
+CREATE TABLE "public"."payments" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "invoiceId" TEXT NOT NULL,
+    "clientId" TEXT NOT NULL,
+    "amount" DECIMAL(65,30) NOT NULL,
+    "paymentMethod" "public"."PaymentMethod" NOT NULL,
+    "paymentReference" TEXT,
+    "receiptNumber" TEXT NOT NULL,
+    "recordedById" TEXT NOT NULL,
+    "paymentDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "notes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "payments_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "public"."readings" (
     "id" TEXT NOT NULL,
     "companyId" TEXT NOT NULL,
     "contractId" TEXT NOT NULL,
@@ -189,70 +232,41 @@ CREATE TABLE "readings" (
 );
 
 -- CreateTable
-CREATE TABLE "invoices" (
+CREATE TABLE "public"."session" (
     "id" TEXT NOT NULL,
-    "companyId" TEXT NOT NULL,
-    "contractId" TEXT NOT NULL,
-    "meterId" TEXT NOT NULL,
-    "invoiceNumber" TEXT NOT NULL,
-    "previousReading" DECIMAL(65,30) NOT NULL,
-    "currentReading" DECIMAL(65,30) NOT NULL,
-    "consumption" DECIMAL(65,30) NOT NULL,
-    "baseCharge" DECIMAL(65,30) NOT NULL,
-    "unitPrice" DECIMAL(65,30) NOT NULL,
-    "totalAmount" DECIMAL(65,30) NOT NULL,
-    "isEstimated" BOOLEAN NOT NULL DEFAULT false,
-    "estimatedForPeriod" TIMESTAMP(3),
-    "lateFeeAmount" DECIMAL(12,2) NOT NULL DEFAULT 0,
-    "lateFeeAppliedAt" TIMESTAMP(3),
-    "issuanceDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "dueDate" TIMESTAMP(3) NOT NULL,
-    "status" "InvoiceStatus" NOT NULL DEFAULT 'PENDING',
-    "notes" TEXT,
-    "issuedById" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "invoices_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "payments" (
-    "id" TEXT NOT NULL,
-    "companyId" TEXT NOT NULL,
-    "invoiceId" TEXT NOT NULL,
-    "clientId" TEXT NOT NULL,
-    "amount" DECIMAL(65,30) NOT NULL,
-    "paymentMethod" "PaymentMethod" NOT NULL,
-    "paymentReference" TEXT,
-    "receiptNumber" TEXT NOT NULL,
-    "recordedById" TEXT NOT NULL,
-    "paymentDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "notes" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "payments_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "Log" (
-    "id" TEXT NOT NULL,
-    "companyId" TEXT,
-    "userId" TEXT,
-    "action" TEXT NOT NULL,
-    "entity" TEXT NOT NULL,
-    "entityId" TEXT,
-    "description" TEXT,
+    "userId" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
     "ipAddress" TEXT,
     "userAgent" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "token" TEXT NOT NULL,
 
-    CONSTRAINT "Log_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "session_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
-CREATE TABLE "verification" (
+CREATE TABLE "public"."user" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "emailVerified" BOOLEAN NOT NULL DEFAULT true,
+    "name" TEXT NOT NULL,
+    "image" TEXT,
+    "role" "public"."UserRole" NOT NULL DEFAULT 'CLIENT',
+    "companyId" TEXT,
+    "phone" TEXT,
+    "address" TEXT,
+    "city" TEXT,
+    "province" TEXT,
+    "postalCode" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "user_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "public"."verification" (
     "id" TEXT NOT NULL,
     "identifier" TEXT NOT NULL,
     "value" TEXT NOT NULL,
@@ -263,269 +277,180 @@ CREATE TABLE "verification" (
     CONSTRAINT "verification_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
-CREATE TABLE "SupportTicket" (
-    "id" TEXT NOT NULL,
-    "title" TEXT NOT NULL,
-    "status" "SupportTicketStatus" NOT NULL DEFAULT 'OPEN',
-    "createdById" TEXT NOT NULL,
-    "closedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "SupportTicket_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "TicketMessage" (
-    "id" TEXT NOT NULL,
-    "ticketId" TEXT NOT NULL,
-    "senderId" TEXT NOT NULL,
-    "content" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "TicketMessage_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "TicketAttachment" (
-    "id" TEXT NOT NULL,
-    "messageId" TEXT NOT NULL,
-    "fileName" TEXT NOT NULL,
-    "mimeType" TEXT NOT NULL,
-    "byteSize" INTEGER NOT NULL,
-    "base64Data" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "TicketAttachment_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "_ClientToInvoice" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_ClientToInvoice_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_ClientToMeterReading" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_ClientToMeterReading_AB_pkey" PRIMARY KEY ("A","B")
-);
+-- CreateIndex
+CREATE UNIQUE INDEX "Company_taxId_key" ON "public"."Company"("taxId" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "user_email_key" ON "user"("email");
+CREATE UNIQUE INDEX "VerificationToken_token_key" ON "public"."VerificationToken"("token" ASC);
 
 -- CreateIndex
-CREATE INDEX "user_companyId_idx" ON "user"("companyId");
+CREATE INDEX "_ClientToInvoice_B_index" ON "public"."_ClientToInvoice"("B" ASC);
 
 -- CreateIndex
-CREATE INDEX "user_email_idx" ON "user"("email");
+CREATE INDEX "_ClientToMeterReading_B_index" ON "public"."_ClientToMeterReading"("B" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "account_providerId_providerAccountId_key" ON "account"("providerId", "providerAccountId");
+CREATE UNIQUE INDEX "account_providerId_providerAccountId_key" ON "public"."account"("providerId" ASC, "providerAccountId" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "session_token_key" ON "session"("token");
+CREATE UNIQUE INDEX "clients_companyId_email_key" ON "public"."clients"("companyId" ASC, "email" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "VerificationToken_token_key" ON "VerificationToken"("token");
+CREATE INDEX "clients_companyId_idx" ON "public"."clients"("companyId" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Company_taxId_key" ON "Company"("taxId");
+CREATE INDEX "clients_email_idx" ON "public"."clients"("email" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Company_referralCode_key" ON "Company"("referralCode");
+CREATE INDEX "contracts_clientId_idx" ON "public"."contracts"("clientId" ASC);
 
 -- CreateIndex
-CREATE INDEX "Company_referredByCompanyId_idx" ON "Company"("referredByCompanyId");
+CREATE UNIQUE INDEX "contracts_companyId_contractNumber_key" ON "public"."contracts"("companyId" ASC, "contractNumber" ASC);
 
 -- CreateIndex
-CREATE INDEX "clients_companyId_idx" ON "clients"("companyId");
+CREATE INDEX "invoices_companyId_idx" ON "public"."invoices"("companyId" ASC);
 
 -- CreateIndex
-CREATE INDEX "clients_email_idx" ON "clients"("email");
+CREATE UNIQUE INDEX "invoices_companyId_invoiceNumber_key" ON "public"."invoices"("companyId" ASC, "invoiceNumber" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "clients_companyId_email_key" ON "clients"("companyId", "email");
+CREATE INDEX "invoices_contractId_idx" ON "public"."invoices"("contractId" ASC);
 
 -- CreateIndex
-CREATE INDEX "contracts_clientId_idx" ON "contracts"("clientId");
+CREATE INDEX "invoices_dueDate_idx" ON "public"."invoices"("dueDate" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "contracts_companyId_contractNumber_key" ON "contracts"("companyId", "contractNumber");
+CREATE UNIQUE INDEX "invoices_meterId_estimatedForPeriod_key" ON "public"."invoices"("meterId" ASC, "estimatedForPeriod" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "meters_replacedById_key" ON "meters"("replacedById");
+CREATE INDEX "invoices_status_idx" ON "public"."invoices"("status" ASC);
 
 -- CreateIndex
-CREATE INDEX "meters_contractId_idx" ON "meters"("contractId");
+CREATE INDEX "meters_companyId_idx" ON "public"."meters"("companyId" ASC);
 
 -- CreateIndex
-CREATE INDEX "meters_companyId_idx" ON "meters"("companyId");
+CREATE UNIQUE INDEX "meters_companyId_meterNumber_key" ON "public"."meters"("companyId" ASC, "meterNumber" ASC);
 
 -- CreateIndex
-CREATE INDEX "meters_status_idx" ON "meters"("status");
+CREATE INDEX "meters_contractId_idx" ON "public"."meters"("contractId" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "meters_companyId_meterNumber_key" ON "meters"("companyId", "meterNumber");
+CREATE UNIQUE INDEX "meters_replacedById_key" ON "public"."meters"("replacedById" ASC);
 
 -- CreateIndex
-CREATE INDEX "readings_meterId_idx" ON "readings"("meterId");
+CREATE INDEX "meters_status_idx" ON "public"."meters"("status" ASC);
 
 -- CreateIndex
-CREATE INDEX "readings_contractId_idx" ON "readings"("contractId");
+CREATE INDEX "payments_clientId_idx" ON "public"."payments"("clientId" ASC);
 
 -- CreateIndex
-CREATE INDEX "readings_readingDate_idx" ON "readings"("readingDate");
+CREATE INDEX "payments_invoiceId_idx" ON "public"."payments"("invoiceId" ASC);
 
 -- CreateIndex
-CREATE INDEX "invoices_contractId_idx" ON "invoices"("contractId");
+CREATE INDEX "payments_paymentDate_idx" ON "public"."payments"("paymentDate" ASC);
 
 -- CreateIndex
-CREATE INDEX "invoices_companyId_idx" ON "invoices"("companyId");
+CREATE UNIQUE INDEX "payments_receiptNumber_key" ON "public"."payments"("receiptNumber" ASC);
 
 -- CreateIndex
-CREATE INDEX "invoices_status_idx" ON "invoices"("status");
+CREATE INDEX "readings_contractId_idx" ON "public"."readings"("contractId" ASC);
 
 -- CreateIndex
-CREATE INDEX "invoices_dueDate_idx" ON "invoices"("dueDate");
+CREATE INDEX "readings_meterId_idx" ON "public"."readings"("meterId" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoices_companyId_invoiceNumber_key" ON "invoices"("companyId", "invoiceNumber");
+CREATE INDEX "readings_readingDate_idx" ON "public"."readings"("readingDate" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invoices_meterId_estimatedForPeriod_key" ON "invoices"("meterId", "estimatedForPeriod");
+CREATE UNIQUE INDEX "session_token_key" ON "public"."session"("token" ASC);
 
 -- CreateIndex
-CREATE UNIQUE INDEX "payments_receiptNumber_key" ON "payments"("receiptNumber");
+CREATE INDEX "user_companyId_idx" ON "public"."user"("companyId" ASC);
 
 -- CreateIndex
-CREATE INDEX "payments_invoiceId_idx" ON "payments"("invoiceId");
+CREATE INDEX "user_email_idx" ON "public"."user"("email" ASC);
 
 -- CreateIndex
-CREATE INDEX "payments_clientId_idx" ON "payments"("clientId");
-
--- CreateIndex
-CREATE INDEX "payments_paymentDate_idx" ON "payments"("paymentDate");
-
--- CreateIndex
-CREATE INDEX "SupportTicket_createdById_createdAt_idx" ON "SupportTicket"("createdById", "createdAt");
-
--- CreateIndex
-CREATE INDEX "SupportTicket_status_closedAt_idx" ON "SupportTicket"("status", "closedAt");
-
--- CreateIndex
-CREATE INDEX "TicketMessage_ticketId_createdAt_idx" ON "TicketMessage"("ticketId", "createdAt");
-
--- CreateIndex
-CREATE INDEX "TicketMessage_senderId_idx" ON "TicketMessage"("senderId");
-
--- CreateIndex
-CREATE INDEX "TicketAttachment_messageId_idx" ON "TicketAttachment"("messageId");
-
--- CreateIndex
-CREATE INDEX "_ClientToInvoice_B_index" ON "_ClientToInvoice"("B");
-
--- CreateIndex
-CREATE INDEX "_ClientToMeterReading_B_index" ON "_ClientToMeterReading"("B");
+CREATE UNIQUE INDEX "user_email_key" ON "public"."user"("email" ASC);
 
 -- AddForeignKey
-ALTER TABLE "user" ADD CONSTRAINT "user_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."Log" ADD CONSTRAINT "Log_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "account" ADD CONSTRAINT "account_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."Log" ADD CONSTRAINT "Log_userId_fkey" FOREIGN KEY ("userId") REFERENCES "public"."user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "session" ADD CONSTRAINT "session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."_ClientToInvoice" ADD CONSTRAINT "_ClientToInvoice_A_fkey" FOREIGN KEY ("A") REFERENCES "public"."clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Company" ADD CONSTRAINT "Company_referredByCompanyId_fkey" FOREIGN KEY ("referredByCompanyId") REFERENCES "Company"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."_ClientToInvoice" ADD CONSTRAINT "_ClientToInvoice_B_fkey" FOREIGN KEY ("B") REFERENCES "public"."invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "clients" ADD CONSTRAINT "clients_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."_ClientToMeterReading" ADD CONSTRAINT "_ClientToMeterReading_A_fkey" FOREIGN KEY ("A") REFERENCES "public"."clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "clients" ADD CONSTRAINT "clients_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "public"."_ClientToMeterReading" ADD CONSTRAINT "_ClientToMeterReading_B_fkey" FOREIGN KEY ("B") REFERENCES "public"."readings"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "contracts" ADD CONSTRAINT "contracts_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."account" ADD CONSTRAINT "account_userId_fkey" FOREIGN KEY ("userId") REFERENCES "public"."user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "contracts" ADD CONSTRAINT "contracts_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."clients" ADD CONSTRAINT "clients_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "meters" ADD CONSTRAINT "meters_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."clients" ADD CONSTRAINT "clients_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "public"."user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "meters" ADD CONSTRAINT "meters_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."contracts" ADD CONSTRAINT "contracts_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "public"."clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "meters" ADD CONSTRAINT "meters_replacedById_fkey" FOREIGN KEY ("replacedById") REFERENCES "meters"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."contracts" ADD CONSTRAINT "contracts_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "meters" ADD CONSTRAINT "meters_replacedByUserId_fkey" FOREIGN KEY ("replacedByUserId") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."invoices" ADD CONSTRAINT "invoices_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "readings" ADD CONSTRAINT "readings_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."invoices" ADD CONSTRAINT "invoices_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "public"."contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "readings" ADD CONSTRAINT "readings_meterId_fkey" FOREIGN KEY ("meterId") REFERENCES "meters"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."invoices" ADD CONSTRAINT "invoices_issuedById_fkey" FOREIGN KEY ("issuedById") REFERENCES "public"."user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "readings" ADD CONSTRAINT "readings_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "public"."invoices" ADD CONSTRAINT "invoices_meterId_fkey" FOREIGN KEY ("meterId") REFERENCES "public"."meters"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."meters" ADD CONSTRAINT "meters_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."meters" ADD CONSTRAINT "meters_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "public"."contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_meterId_fkey" FOREIGN KEY ("meterId") REFERENCES "meters"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "public"."meters" ADD CONSTRAINT "meters_replacedById_fkey" FOREIGN KEY ("replacedById") REFERENCES "public"."meters"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "invoices" ADD CONSTRAINT "invoices_issuedById_fkey" FOREIGN KEY ("issuedById") REFERENCES "user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "public"."meters" ADD CONSTRAINT "meters_replacedByUserId_fkey" FOREIGN KEY ("replacedByUserId") REFERENCES "public"."user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "payments" ADD CONSTRAINT "payments_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."payments" ADD CONSTRAINT "payments_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "public"."clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "payments" ADD CONSTRAINT "payments_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."payments" ADD CONSTRAINT "payments_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "public"."invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "payments" ADD CONSTRAINT "payments_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "public"."payments" ADD CONSTRAINT "payments_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "public"."user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Log" ADD CONSTRAINT "Log_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."readings" ADD CONSTRAINT "readings_contractId_fkey" FOREIGN KEY ("contractId") REFERENCES "public"."contracts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "Log" ADD CONSTRAINT "Log_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "public"."readings" ADD CONSTRAINT "readings_meterId_fkey" FOREIGN KEY ("meterId") REFERENCES "public"."meters"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "SupportTicket" ADD CONSTRAINT "SupportTicket_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."readings" ADD CONSTRAINT "readings_recordedById_fkey" FOREIGN KEY ("recordedById") REFERENCES "public"."user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "TicketMessage" ADD CONSTRAINT "TicketMessage_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES "SupportTicket"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."session" ADD CONSTRAINT "session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "public"."user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "TicketMessage" ADD CONSTRAINT "TicketMessage_senderId_fkey" FOREIGN KEY ("senderId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "TicketAttachment" ADD CONSTRAINT "TicketAttachment_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "TicketMessage"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ClientToInvoice" ADD CONSTRAINT "_ClientToInvoice_A_fkey" FOREIGN KEY ("A") REFERENCES "clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ClientToInvoice" ADD CONSTRAINT "_ClientToInvoice_B_fkey" FOREIGN KEY ("B") REFERENCES "invoices"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ClientToMeterReading" ADD CONSTRAINT "_ClientToMeterReading_A_fkey" FOREIGN KEY ("A") REFERENCES "clients"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_ClientToMeterReading" ADD CONSTRAINT "_ClientToMeterReading_B_fkey" FOREIGN KEY ("B") REFERENCES "readings"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "public"."user" ADD CONSTRAINT "user_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "public"."Company"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
