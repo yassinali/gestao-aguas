@@ -19,12 +19,18 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
       requiresOnboarding: true,
       expiresAt: null,
       companyName: null,
+      settingsOnboardingCompleted: false,
     };
   }
 
   const company = await prisma.company.findUnique({
     where: { id: companyId },
-    select: { name: true, trialEndsAt: true, paidUntil: true },
+    select: {
+      name: true,
+      trialEndsAt: true,
+      paidUntil: true,
+      settingsOnboardingCompleted: true,
+    },
   });
 
   if (!company) {
@@ -33,6 +39,7 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
       requiresOnboarding: true,
       expiresAt: null,
       companyName: null,
+      settingsOnboardingCompleted: false,
     };
   }
 
@@ -43,6 +50,7 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
     requiresOnboarding: false,
     expiresAt,
     companyName: company.name,
+    settingsOnboardingCompleted: company.settingsOnboardingCompleted,
   };
 }
 
@@ -68,6 +76,16 @@ export async function subscriptionWriteGuard(
   if (bypassSubscription) return null;
 
   const status = await getSubscriptionStatus(companyId);
+
+  if (!status.requiresOnboarding && !status.settingsOnboardingCompleted) {
+    return NextResponse.json(
+      {
+        error: "Conclua todas as secções das definições da empresa antes de continuar.",
+        code: "SETTINGS_ONBOARDING_REQUIRED",
+      },
+      { status: 403 },
+    );
+  }
 
   if (status.active) return null;
 

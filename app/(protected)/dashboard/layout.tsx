@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 type SubscriptionNotice = {
   active: boolean;
   requiresOnboarding: boolean;
+  settingsOnboardingCompleted: boolean;
   contactCorrectionRequired: boolean;
   contactCorrectionDeadline: string | null;
 };
@@ -68,6 +69,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     pathname === "/dashboard/company" || pathname.startsWith("/dashboard/tickets");
 
   if (!session.user.companyId && !isSuperAdmin) {
+    redirect("/onboarding");
+  }
+  if (
+    !isSuperAdmin &&
+    subscription?.settingsOnboardingCompleted === false
+  ) {
     redirect("/onboarding");
   }
   const userForHeader = {

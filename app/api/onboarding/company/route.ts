@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
@@ -9,48 +11,345 @@ import {
   isValidMozambiquePhone,
   isValidMozambiqueTaxId,
 } from "@/lib/mozambique-contact";
-import { NextResponse } from "next/server";
+
+type OnboardingStep = "general" | "pricing" | "billing" | "payments";
+
+type StepUpdateData =
+  | {
+      name: string;
+      taxId: string;
+      email: string;
+      phone: string;
+      address: string;
+      city: string;
+      province: string;
+    }
+  | {
+      minimumCharge: Prisma.Decimal;
+      minimumCubicMeters: number;
+      pricePerCubicMeter: Prisma.Decimal;
+    }
+  | {
+      enableEstimatedInvoices: boolean;
+      billingDay: number;
+      estimatedInvoiceSampleSize: number;
+      lateFeePercentage: Prisma.Decimal;
+    }
+  | {
+      acceptCash: boolean;
+      acceptCard: boolean;
+      acceptBankTransfer: boolean;
+      acceptEmola: boolean;
+      acceptMpesa: boolean;
+      bankName: string | null;
+      bankAccount: string | null;
+      bankCode: string | null;
+    };
+
+const stepIndexes: Record<OnboardingStep, number> = {
+  general: 0,
+  pricing: 1,
+  billing: 2,
+  payments: 3,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getString(data: Record<string, unknown>, key: string) {
+  return typeof data[key] === "string" ? data[key].trim() : "";
+}
+
+function getNumber(data: Record<string, unknown>, key: string) {
+  const value = data[key];
+  if (
+    (typeof value !== "string" && typeof value !== "number") ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return null;
+  }
+
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function validateStep(
+  step: OnboardingStep,
+  data: Record<string, unknown>,
+):
+  | { success: true; data: StepUpdateData }
+  | { success: false; error: string } {
+  if (step === "general") {
+    const values = {
+      name: getString(data, "name"),
+      taxId: getString(data, "taxId"),
+      email: normalizeEmail(data.email),
+      phone: getString(data, "phone"),
+      address: getString(data, "address"),
+      city: getString(data, "city"),
+      province: getString(data, "province"),
+    };
+
+    if (Object.values(values).some((value) => !value)) {
+      return { success: false, error: "Preencha todos os dados gerais da empresa." };
+    }
+    if (!isValidEmail(values.email)) {
+      return {
+        success: false,
+        error: "Introduza um endereço de e-mail válido para a empresa.",
+      };
+    }
+    if (!isValidMozambiqueTaxId(values.taxId)) {
+      return { success: false, error: MOZAMBIQUE_TAX_ID_ERROR };
+    }
+    if (!isValidMozambiquePhone(values.phone)) {
+      return { success: false, error: MOZAMBIQUE_PHONE_ERROR };
+    }
+
+    return { success: true, data: values };
+  }
+
+  if (step === "pricing") {
+    const minimumCharge = getNumber(data, "minimumCharge");
+    const minimumCubicMeters = getNumber(data, "minimumCubicMeters");
+    const pricePerCubicMeter = getNumber(data, "pricePerCubicMeter");
+    if (
+      minimumCharge === null ||
+      minimumCubicMeters === null ||
+      pricePerCubicMeter === null ||
+      minimumCharge < 0 ||
+      !Number.isInteger(minimumCubicMeters) ||
+      minimumCubicMeters < 0 ||
+      pricePerCubicMeter < 0
+    ) {
+      return {
+        success: false,
+        error: "Preencha os preços com valores válidos iguais ou superiores a zero.",
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        minimumCharge: new Prisma.Decimal(minimumCharge),
+        minimumCubicMeters,
+        pricePerCubicMeter: new Prisma.Decimal(pricePerCubicMeter),
+      },
+    };
+  }
+
+  if (step === "billing") {
+    const billingDay = getNumber(data, "billingDay");
+    const estimatedInvoiceSampleSize = getNumber(
+      data,
+      "estimatedInvoiceSampleSize",
+    );
+    const lateFeePercentage = getNumber(data, "lateFeePercentage");
+    const enableEstimatedInvoices = data.enableEstimatedInvoices;
+
+    if (
+      typeof enableEstimatedInvoices !== "boolean" ||
+      billingDay === null ||
+      !Number.isInteger(billingDay) ||
+      billingDay < 1 ||
+      billingDay > 28 ||
+      estimatedInvoiceSampleSize === null ||
+      ![3, 4].includes(estimatedInvoiceSampleSize) ||
+      lateFeePercentage === null ||
+      lateFeePercentage < 0 ||
+      lateFeePercentage > 100
+    ) {
+      return {
+        success: false,
+        error: "Preencha todos os dados de facturação com valores válidos.",
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        enableEstimatedInvoices,
+        billingDay,
+        estimatedInvoiceSampleSize,
+        lateFeePercentage: new Prisma.Decimal(lateFeePercentage),
+      },
+    };
+  }
+
+  if (
+    typeof data.acceptCash !== "boolean" ||
+    typeof data.acceptCard !== "boolean" ||
+    typeof data.acceptBankTransfer !== "boolean" ||
+    typeof data.acceptEmola !== "boolean" ||
+    typeof data.acceptMpesa !== "boolean"
+  ) {
+    return {
+      success: false,
+      error: "Seleccione pelo menos um método de pagamento.",
+    };
+  }
+
+  const values = {
+    acceptCash: data.acceptCash,
+    acceptCard: data.acceptCard,
+    acceptBankTransfer: data.acceptBankTransfer,
+    acceptEmola: data.acceptEmola,
+    acceptMpesa: data.acceptMpesa,
+  };
+  if (!Object.values(values).some(Boolean)) {
+    return {
+      success: false,
+      error: "Seleccione pelo menos um método de pagamento.",
+    };
+  }
+
+  const bankName = getString(data, "bankName");
+  const bankAccount = getString(data, "bankAccount");
+  const bankCode = getString(data, "bankCode");
+  if (values.acceptBankTransfer && (!bankName || !bankAccount)) {
+    return {
+      success: false,
+      error: "Indique o nome do banco e o número da conta para aceitar transferências.",
+    };
+  }
+
+  return {
+    success: true,
+    data: {
+      ...values,
+      bankName: values.acceptBankTransfer ? bankName : null,
+      bankAccount: values.acceptBankTransfer ? bankAccount : null,
+      bankCode: values.acceptBankTransfer ? bankCode || null : null,
+    },
+  };
+}
+
+export async function GET(request: Request) {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session) {
+      return NextResponse.json({ error: "Inicie sessão para continuar." }, { status: 401 });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { companyId: true, role: true },
+    });
+    if (!user) {
+      return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 404 });
+    }
+    if (!user.companyId) {
+      return NextResponse.json({
+        company: null,
+        settingsOnboardingCompleted: false,
+        settingsOnboardingStep: 0,
+      });
+    }
+    if (user.role !== "ADMIN") {
+      return NextResponse.json({ error: "Apenas um administrador pode concluir esta configuração." }, { status: 403 });
+    }
+
+    const company = await prisma.company.findUnique({
+      where: { id: user.companyId },
+      select: {
+        name: true,
+        taxId: true,
+        email: true,
+        phone: true,
+        address: true,
+        city: true,
+        province: true,
+        minimumCharge: true,
+        minimumCubicMeters: true,
+        pricePerCubicMeter: true,
+        enableEstimatedInvoices: true,
+        billingDay: true,
+        estimatedInvoiceSampleSize: true,
+        lateFeePercentage: true,
+        acceptCash: true,
+        acceptCard: true,
+        acceptBankTransfer: true,
+        acceptEmola: true,
+        acceptMpesa: true,
+        bankName: true,
+        bankAccount: true,
+        bankCode: true,
+        settingsOnboardingCompleted: true,
+        settingsOnboardingStep: true,
+      },
+    });
+    if (!company) {
+      return NextResponse.json({ error: "Empresa não encontrada." }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      company: {
+        ...company,
+        minimumCharge: company.minimumCharge.toString(),
+        pricePerCubicMeter: company.pricePerCubicMeter.toString(),
+        lateFeePercentage: company.lateFeePercentage.toString(),
+      },
+      settingsOnboardingCompleted: company.settingsOnboardingCompleted,
+      settingsOnboardingStep: company.settingsOnboardingStep,
+    });
+  } catch (error) {
+    console.error("Erro ao consultar o progresso da configuração:", error);
+    return NextResponse.json(
+      { error: "Não foi possível carregar o progresso da configuração." },
+      { status: 500 },
+    );
+  }
+}
 
 export async function POST(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
-
   if (!session) {
     return NextResponse.json({ error: "Inicie sessão para continuar." }, { status: 401 });
   }
 
-  if (session.user.companyId) {
-    return NextResponse.json({ error: "A sua conta já está associada a uma empresa." }, { status: 409 });
-  }
-
   try {
-    const body = await request.json();
-    const fields = ["name", "taxId", "email", "phone", "address", "city", "province"] as const;
-    const values = {
-      name: typeof body?.name === "string" ? body.name.trim() : "",
-      taxId: typeof body?.taxId === "string" ? body.taxId.trim() : "",
-      email: normalizeEmail(body?.email),
-      phone: typeof body?.phone === "string" ? body.phone.trim() : "",
-      address: typeof body?.address === "string" ? body.address.trim() : "",
-      city: typeof body?.city === "string" ? body.city.trim() : "",
-      province: typeof body?.province === "string" ? body.province.trim() : "",
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Os dados gerais não são válidos." }, { status: 400 });
+    }
+    if (!isRecord(body)) {
+      return NextResponse.json({ error: "Os dados gerais não são válidos." }, { status: 400 });
+    }
+
+    const generalData = {
+      name: getString(body, "name"),
+      taxId: getString(body, "taxId"),
+      email: normalizeEmail(body.email),
+      phone: getString(body, "phone"),
+      address: getString(body, "address"),
+      city: getString(body, "city"),
+      province: getString(body, "province"),
     };
-    const referralCode = typeof body?.referralCode === "string"
+    const validation = validateStep("general", generalData);
+    if (!validation.success) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { companyId: true, createdAt: true },
+    });
+    if (!user) {
+      return NextResponse.json({ error: "Utilizador não encontrado." }, { status: 404 });
+    }
+    if (user.companyId) {
+      return NextResponse.json(
+        { error: "A sua conta já está associada a uma empresa." },
+        { status: 409 },
+      );
+    }
+
+    const referralCode = typeof body.referralCode === "string"
       ? body.referralCode.trim().toUpperCase()
       : "";
-
-    if (fields.some((field) => !values[field])) {
-      return NextResponse.json({ error: "Preencha todos os dados da empresa." }, { status: 400 });
-    }
-    if (!isValidEmail(values.email)) {
-      return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 });
-    }
-    if (!isValidMozambiqueTaxId(values.taxId)) {
-      return NextResponse.json({ error: MOZAMBIQUE_TAX_ID_ERROR }, { status: 400 });
-    }
-    if (!isValidMozambiquePhone(values.phone)) {
-      return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 });
-    }
-
     const referringCompany = referralCode
       ? await prisma.company.findUnique({
           where: { referralCode },
@@ -62,26 +361,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "O código de referência não é válido." }, { status: 400 });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { companyId: true, createdAt: true },
-    });
-
-    if (!user || user.companyId) {
-      return NextResponse.json({ error: "A sua conta já está associada a uma empresa." }, { status: 409 });
-    }
-
     const trialEndsAt = new Date(user.createdAt);
     trialEndsAt.setDate(trialEndsAt.getDate() + TRIAL_DURATION_DAYS);
 
     const company = await prisma.$transaction(async (transaction) => {
       const newCompany = await transaction.company.create({
         data: {
-          ...values,
+          ...generalData,
           trialEndsAt,
           referralCode: generateReferralCode(),
-          referredByCompanyId: referringCompany?.id,
+          ...(referringCompany
+            ? { referredByCompanyId: referringCompany.id }
+            : {}),
+          settingsOnboardingCompleted: false,
+          settingsOnboardingStep: 1,
         },
+        select: { id: true },
       });
 
       const assigned = await transaction.user.updateMany({
@@ -96,34 +391,142 @@ export async function POST(request: Request) {
       return newCompany;
     });
 
-    return NextResponse.json({ companyId: company.id }, { status: 201 });
+    return NextResponse.json(
+      { companyId: company.id, settingsOnboardingStep: 1 },
+      { status: 201 },
+    );
   } catch (error) {
     if (error instanceof Error && error.message === "ONBOARDING_ALREADY_COMPLETED") {
-      return NextResponse.json({ error: "A sua conta já está associada a uma empresa." }, { status: 409 });
+      return NextResponse.json(
+        { error: "A sua conta já está associada a uma empresa." },
+        { status: 409 },
+      );
     }
 
     if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
+      error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const target =
-        "meta" in error &&
-        typeof error.meta === "object" &&
-        error.meta !== null &&
-        "target" in error.meta
-          ? error.meta.target
-          : null;
-
+      const target = error.meta?.target;
       if (Array.isArray(target) && target.includes("taxId")) {
-        return NextResponse.json({ error: "Este NUIT já está associado a uma empresa." }, { status: 409 });
+        return NextResponse.json(
+          { error: "Este NUIT já está associado a uma empresa." },
+          { status: 409 },
+        );
       }
-
-      return NextResponse.json({ error: "Não foi possível gerar um código de referência único. Tente novamente." }, { status: 409 });
+      return NextResponse.json(
+        { error: "Não foi possível gerar um código de referência único. Tente novamente." },
+        { status: 409 },
+      );
     }
 
-    console.error("Erro ao concluir o onboarding da empresa:", error);
-    return NextResponse.json({ error: "Não foi possível registar a empresa." }, { status: 500 });
+    console.error("Erro ao iniciar a configuração da empresa:", error);
+    return NextResponse.json(
+      { error: "Não foi possível guardar os dados gerais da empresa." },
+      { status: 500 },
+    );
+  }
+}
+
+export async function PUT(request: Request) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) {
+    return NextResponse.json({ error: "Inicie sessão para continuar." }, { status: 401 });
+  }
+
+  try {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Os dados da configuração não são válidos." }, { status: 400 });
+    }
+    if (
+      !isRecord(body) ||
+      typeof body.step !== "string" ||
+      !Object.prototype.hasOwnProperty.call(stepIndexes, body.step) ||
+      !isRecord(body.data)
+    ) {
+      return NextResponse.json({ error: "Indique uma secção válida para guardar." }, { status: 400 });
+    }
+
+    const step = body.step as OnboardingStep;
+    const stepIndex = stepIndexes[step];
+    const validation = validateStep(step, body.data);
+    if (!validation.success) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { companyId: true, role: true },
+    });
+    if (!user?.companyId) {
+      return NextResponse.json(
+        { error: "Guarde primeiro os dados gerais da empresa." },
+        { status: 409 },
+      );
+    }
+    if (user.role !== "ADMIN") {
+      return NextResponse.json({ error: "Apenas um administrador pode concluir esta configuração." }, { status: 403 });
+    }
+    const companyId = user.companyId;
+
+    const result = await prisma.$transaction(async (transaction) => {
+      const company = await transaction.company.findUnique({
+        where: { id: companyId },
+        select: {
+          settingsOnboardingCompleted: true,
+          settingsOnboardingStep: true,
+        },
+      });
+      if (!company) {
+        return { error: "Empresa não encontrada.", status: 404 };
+      }
+      if (company.settingsOnboardingCompleted) {
+        return {
+          error: "A configuração inicial da empresa já foi concluída.",
+          status: 409,
+        };
+      }
+      if (stepIndex > company.settingsOnboardingStep) {
+        return {
+          error: "Conclua primeiro as secções anteriores.",
+          status: 409,
+        };
+      }
+
+      const savedStep = Math.max(company.settingsOnboardingStep, stepIndex + 1);
+      const settingsOnboardingCompleted = savedStep === 4;
+      const updatedCompany = await transaction.company.update({
+        where: { id: companyId },
+        data: {
+          ...validation.data,
+          settingsOnboardingStep: savedStep,
+          settingsOnboardingCompleted,
+        },
+        select: {
+          settingsOnboardingStep: true,
+          settingsOnboardingCompleted: true,
+        },
+      });
+
+      return { ...updatedCompany };
+    });
+
+    if ("error" in result) {
+      return NextResponse.json(
+        { error: result.error },
+        { status: result.status },
+      );
+    }
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("Erro ao guardar uma secção do onboarding:", error);
+    return NextResponse.json(
+      { error: "Não foi possível guardar esta secção. Tente novamente." },
+      { status: 500 },
+    );
   }
 }
