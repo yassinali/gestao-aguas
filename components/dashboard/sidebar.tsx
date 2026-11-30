@@ -58,6 +58,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
     if (isSuperAdmin) {
       return [
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
+        { href: "/dashboard/tickets", label: "Gestão de tickets", icon: LifeBuoy },
         ...adminItems
           .filter((item) => item.href !== "/dashboard/tickets")
           .map((item) => {
@@ -65,7 +66,6 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
             if (item.href === "/dashboard/my-meters") return { ...item, label: "Contadores da empresa" }
             return item
           }),
-        { href: "/dashboard/tickets", label: "Gestão de tickets", icon: LifeBuoy },
       ]
     }
     if (userRole === "ADMIN") return adminItems
