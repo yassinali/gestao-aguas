@@ -75,6 +75,22 @@ export default function OnboardingPage() {
                 />
               </div>
             ))}
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="referralCode">Código de referência (opcional)</Label>
+              <Input
+                id="referralCode"
+                name="referralCode"
+                placeholder="Ex.: AGUA-..."
+                value={values.referralCode ?? ""}
+                onChange={(event) =>
+                  setValues((previous) => ({ ...previous, referralCode: event.target.value }))
+                }
+                disabled={isSaving}
+              />
+              <p className="text-sm text-neutral-medium">
+                A empresa que partilhou o código só recebe desconto quando o seu primeiro plano pago for confirmado.
+              </p>
+            </div>
             {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
             <Button type="submit" className="sm:col-span-2" disabled={isSaving}>
               {isSaving ? "A guardar..." : "Concluir registo"}

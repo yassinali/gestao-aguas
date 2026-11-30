@@ -13,11 +13,11 @@ type PlanStatus = {
   trialDurationDays: number;
   planDurationDays: number;
   planPriceMzn: number;
+  qualifiedReferralCount?: number;
+  discountPercentage?: number;
+  discountAmountMzn?: number;
+  discountedPriceMzn?: number;
 };
-
-const paymentMessage = encodeURIComponent(
-  "Olá, pretendo activar/renovar o plano AquaFlow de 600 MT. Segue o comprovativo do pagamento.",
-);
 
 export default function PlanPage() {
   const [plan, setPlan] = useState<PlanStatus | null>(null);
@@ -35,6 +35,13 @@ export default function PlanPage() {
   const daysLeft = plan?.expiresAt
     ? Math.max(0, Math.ceil((new Date(plan.expiresAt).getTime() - Date.now()) / 86400000))
     : null;
+  const payableAmount = plan?.discountedPriceMzn ?? plan?.planPriceMzn ?? 600;
+  const discountMessage = plan?.discountPercentage
+    ? ` Desconto de ${plan.discountPercentage}% já aplicado.`
+    : "";
+  const paymentMessage = encodeURIComponent(
+    `Olá, pretendo activar/renovar o plano AquaFlow. Valor a pagar: ${payableAmount} MT.${discountMessage} Segue o comprovativo do pagamento.`,
+  );
   const whatsappUrl = `https://wa.me/258872366292?text=${paymentMessage}`;
 
   return (
@@ -68,9 +75,19 @@ export default function PlanPage() {
               <CardDescription>Renovação por {plan.planDurationDays} dias após confirmação do pagamento.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {plan.discountedPriceMzn !== undefined && (
+                <div className="rounded-lg bg-primary/5 p-3">
+                  <p>{plan.qualifiedReferralCount} indicação(ões) com plano pago confirmado</p>
+                  <p>Desconto actual: {plan.discountPercentage}% (−{plan.discountAmountMzn} MT)</p>
+                  <p className="font-semibold">Valor a pagar: {plan.discountedPriceMzn} MT</p>
+                  <Link href="/dashboard/referrals" className="text-sm font-semibold text-primary underline">
+                    Consultar referências e descontos
+                  </Link>
+                </div>
+              )}
               <p><strong>e-Mola:</strong> 872366292</p>
               <p><strong>M-Pesa:</strong> 845374723</p>
-              <p>Depois de pagar, envie o comprovativo pelo WhatsApp para <strong>872366292</strong>.</p>
+              <p>Depois de pagar {payableAmount} MT, envie o comprovativo pelo WhatsApp para <strong>872366292</strong>.</p>
               <Button asChild>
                 <a href={whatsappUrl} target="_blank" rel="noreferrer">Enviar comprovativo no WhatsApp</a>
               </Button>

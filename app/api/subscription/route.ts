@@ -5,6 +5,7 @@ import {
   PLAN_PRICE_MZN,
   TRIAL_DURATION_DAYS,
 } from "@/lib/subscription";
+import { getReferralBenefits } from "@/lib/referrals";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -15,11 +16,16 @@ export async function GET(request: Request) {
   }
 
   const status = await getSubscriptionStatus(session.user.companyId);
+  const referralBenefits =
+    session.user.role === "ADMIN" && session.user.companyId
+      ? await getReferralBenefits(session.user.companyId)
+      : null;
 
   return NextResponse.json({
     ...status,
     trialDurationDays: TRIAL_DURATION_DAYS,
     planDurationDays: PLAN_DURATION_DAYS,
     planPriceMzn: PLAN_PRICE_MZN,
+    ...(referralBenefits ?? {}),
   });
 }

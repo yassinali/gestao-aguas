@@ -115,6 +115,11 @@ model Company {
   trialEndsAt DateTime?
   paidUntil   DateTime?
 
+  referralCode        String  @unique
+  referredByCompanyId String?
+  referredByCompany   Company? @relation("CompanyReferrals", fields: [referredByCompanyId], references: [id], onDelete: SetNull)
+  referredCompanies   Company[] @relation("CompanyReferrals")
+
   // Payment config
   acceptCash         Boolean @default(true)
   acceptCard         Boolean @default(false)
@@ -152,6 +157,8 @@ model Company {
   logs Log[]
 
   contracts Contract[]
+
+  @@index([referredByCompanyId])
 }
 
 ///////////////////////////////////////////////////////////

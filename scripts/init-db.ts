@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import {  Decimal } from "@prisma/client/runtime/library"
+import { generateReferralCode } from "../lib/referral-code"
 
 const prisma = new PrismaClient()
 
@@ -17,6 +18,7 @@ async function main() {
         address: "123 Main St",
         city: "City",
         province: "Province",
+        referralCode: generateReferralCode(),
         minimumCharge: new Decimal(300),
         minimumCubicMeters: 5,
         pricePerCubicMeter: new Decimal(100),

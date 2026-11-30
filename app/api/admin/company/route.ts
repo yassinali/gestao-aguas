@@ -40,7 +40,8 @@ export async function GET(request: Request) {
       0
     );
 
-    return NextResponse.json({ company: { ...company, totalPaidRevenue } });
+    const { referralCode, referredByCompanyId, ...companyDetails } = company;
+    return NextResponse.json({ company: { ...companyDetails, totalPaidRevenue } });
   } catch (error) {
     console.error("Error fetching company:", error);
     return NextResponse.json({ error: "Failed to fetch company" }, { status: 500 });

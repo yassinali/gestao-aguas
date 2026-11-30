@@ -1,6 +1,7 @@
 "use client"
 
 import { useInView } from "@/hooks/use-in-view"
+import Link from "next/link"
 
 export default function FinalCTA() {
   const { ref, isInView } = useInView()
@@ -18,12 +19,18 @@ export default function FinalCTA() {
           Junte-se a milhares de famílias que já desfrutam de água potável certificada com nosso serviço confiável
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
-          <button className="px-8 py-3.5 bg-white text-primary rounded-lg font-semibold hover:bg-white/90 transition-all duration-300 transform hover:scale-110 hover:shadow-xl hover:shadow-black/30 active:scale-95">
-            Solicite Agora o Fornecimento
-          </button>
-          <button className="px-8 py-3.5 border-2 border-white text-white rounded-lg font-semibold hover:bg-white/20 transition-all duration-300 transform hover:scale-110 hover:shadow-xl hover:shadow-black/30 active:scale-95 backdrop-blur-sm">
-            Fale com Nosso Atendimento
-          </button>
+          <Link
+            href="/auth/sign-up"
+            className="px-8 py-3.5 bg-white text-primary rounded-lg font-semibold hover:bg-white/90 transition-all duration-300 transform hover:scale-110 hover:shadow-xl hover:shadow-black/30 active:scale-95"
+          >
+            Testar agora — 15 dias grátis
+          </Link>
+          <Link
+            href="/auth/sign-up"
+            className="px-8 py-3.5 border-2 border-white text-white rounded-lg font-semibold hover:bg-white/20 transition-all duration-300 transform hover:scale-110 hover:shadow-xl hover:shadow-black/30 active:scale-95 backdrop-blur-sm"
+          >
+            Criar conta da empresa
+          </Link>
         </div>
       </div>
     </section>

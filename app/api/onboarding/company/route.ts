@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { generateReferralCode } from "@/lib/referral-code";
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
 import { NextResponse } from "next/server";
 
@@ -26,9 +27,23 @@ export async function POST(request: Request) {
       city: typeof body?.city === "string" ? body.city.trim() : "",
       province: typeof body?.province === "string" ? body.province.trim() : "",
     };
+    const referralCode = typeof body?.referralCode === "string"
+      ? body.referralCode.trim().toUpperCase()
+      : "";
 
     if (fields.some((field) => !values[field])) {
       return NextResponse.json({ error: "Preencha todos os dados da empresa." }, { status: 400 });
+    }
+
+    const referringCompany = referralCode
+      ? await prisma.company.findUnique({
+          where: { referralCode },
+          select: { id: true },
+        })
+      : null;
+
+    if (referralCode && !referringCompany) {
+      return NextResponse.json({ error: "O código de referência não é válido." }, { status: 400 });
     }
 
     const user = await prisma.user.findUnique({
@@ -48,6 +63,8 @@ export async function POST(request: Request) {
         data: {
           ...values,
           trialEndsAt,
+          referralCode: generateReferralCode(),
+          referredByCompanyId: referringCompany?.id,
         },
       });
 
@@ -75,7 +92,19 @@ export async function POST(request: Request) {
       "code" in error &&
       error.code === "P2002"
     ) {
-      return NextResponse.json({ error: "Este NUIT já está associado a uma empresa." }, { status: 409 });
+      const target =
+        "meta" in error &&
+        typeof error.meta === "object" &&
+        error.meta !== null &&
+        "target" in error.meta
+          ? error.meta.target
+          : null;
+
+      if (Array.isArray(target) && target.includes("taxId")) {
+        return NextResponse.json({ error: "Este NUIT já está associado a uma empresa." }, { status: 409 });
+      }
+
+      return NextResponse.json({ error: "Não foi possível gerar um código de referência único. Tente novamente." }, { status: 409 });
     }
 
     console.error("Erro ao concluir o onboarding da empresa:", error);

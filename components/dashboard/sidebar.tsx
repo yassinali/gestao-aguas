@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard } from "lucide-react"
+import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/lib/auth-client"
 
@@ -22,6 +22,7 @@ export function Sidebar({ userRole, className, onNavigate }: SidebarProps) {
     const adminItems = [
       ...commonItems,
       { href: "/dashboard/plan", label: "Plano e pagamento", icon: CreditCard },
+      { href: "/dashboard/referrals", label: "Referências e descontos", icon: Gift },
       { href: "/dashboard/clients", label: "Clientes", icon: Users },
       { href: "/dashboard/readings", label: "Leituras de Contadores", icon: FileText },
       { href: "/dashboard/meters", label: "Contadores", icon: FileText },

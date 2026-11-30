@@ -58,10 +58,19 @@ export default function Header() {
             </Link>
           </div>
 
-          <div className="hidden md:block">
-            <button className="w-full px-4 cursor-pointer py-2 bg-gradient-to-r from-primary to-secondary text-primary-foreground rounded-lg font-medium text-sm hover:shadow-lg transition-all duration-300">
-              <Link href="/auth/sign-in">Entrar</Link>
-            </button>
+          <div className="hidden md:flex items-center gap-3">
+            <Link
+              href="/auth/sign-in"
+              className="px-4 py-2 rounded-lg font-medium text-sm text-foreground hover:text-primary transition-colors"
+            >
+              Entrar
+            </Link>
+            <Link
+              href="/auth/sign-up"
+              className="px-4 py-2 bg-gradient-to-r from-primary to-secondary text-primary-foreground rounded-lg font-medium text-sm hover:shadow-lg transition-all duration-300"
+            >
+              Registar
+            </Link>
           </div>
 
           {/* Mobile Menu Button */}
@@ -90,9 +99,20 @@ export default function Header() {
             <Link href="#contactos" className="text-sm font-medium text-foreground hover:text-primary">
               Contactos
             </Link>
-            <button className="w-full px-4 cursor-pointer py-2 bg-gradient-to-r from-primary to-secondary text-primary-foreground rounded-lg font-medium text-sm hover:shadow-lg transition-all duration-300">
-              <Link href="/auth/sign-in">Entrar</Link>
-            </button>
+            <div className="flex gap-3">
+              <Link
+                href="/auth/sign-in"
+                className="flex-1 px-4 py-2 text-center rounded-lg border border-primary/20 font-medium text-sm text-foreground hover:text-primary transition-colors"
+              >
+                Entrar
+              </Link>
+              <Link
+                href="/auth/sign-up"
+                className="flex-1 px-4 py-2 text-center bg-gradient-to-r from-primary to-secondary text-primary-foreground rounded-lg font-medium text-sm hover:shadow-lg transition-all duration-300"
+              >
+                Registar
+              </Link>
+            </div>
           </div>
         )}
       </nav>
