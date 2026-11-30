@@ -29,7 +29,10 @@ export async function GET(request: Request) {
         invoiceNumber: true,
         currentReading: true,
         consumption: true,
+        baseCharge: true,
         totalAmount: true,
+        lateFeeAmount: true,
+        isEstimated: true,
         status: true,
         issuanceDate: true,
         dueDate: true,
@@ -39,7 +42,12 @@ export async function GET(request: Request) {
       },
     })
 
-    return NextResponse.json({ invoices })
+    return NextResponse.json({
+      invoices: invoices.map((invoice) => ({
+        ...invoice,
+        totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
+      })),
+    })
   } catch (error) {
     console.error("Error fetching invoices:", error)
     return NextResponse.json({ error: "Failed to fetch invoices" }, { status: 500 })

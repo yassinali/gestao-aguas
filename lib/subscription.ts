@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+
+export const TRIAL_DURATION_DAYS = 15;
+export const PLAN_DURATION_DAYS = 30;
+export const PLAN_PRICE_MZN = 600;
+
+export function getSubscriptionExpiry(trialEndsAt: Date | null, paidUntil: Date | null) {
+  if (!trialEndsAt) return paidUntil;
+  if (!paidUntil) return trialEndsAt;
+  return trialEndsAt > paidUntil ? trialEndsAt : paidUntil;
+}
+
+export async function getSubscriptionStatus(companyId: string | null | undefined) {
+  if (!companyId) {
+    return {
+      active: false,
+      requiresOnboarding: true,
+      expiresAt: null,
+      companyName: null,
+    };
+  }
+
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { name: true, trialEndsAt: true, paidUntil: true },
+  });
+
+  if (!company) {
+    return {
+      active: false,
+      requiresOnboarding: true,
+      expiresAt: null,
+      companyName: null,
+    };
+  }
+
+  const expiresAt = getSubscriptionExpiry(company.trialEndsAt, company.paidUntil);
+
+  return {
+    active: !expiresAt || expiresAt.getTime() > Date.now(),
+    requiresOnboarding: false,
+    expiresAt,
+    companyName: company.name,
+  };
+}
+
+export async function subscriptionWriteGuard(companyId: string | null | undefined) {
+  const status = await getSubscriptionStatus(companyId);
+
+  if (status.active) return null;
+
+  return NextResponse.json(
+    {
+      error: status.requiresOnboarding
+        ? "Complete o registo da empresa antes de continuar."
+        : "O período de teste terminou. Active o plano para voltar a efectuar alterações.",
+      code: status.requiresOnboarding ? "ONBOARDING_REQUIRED" : "SUBSCRIPTION_EXPIRED",
+    },
+    { status: 403 },
+  );
+}

@@ -17,7 +17,10 @@ interface Invoice {
   invoiceNumber: string
   currentReading: number
   consumption: number
+  baseCharge: number
   totalAmount: number
+  lateFeeAmount: number
+  isEstimated: boolean
   status: string
   issuanceDate: string
   dueDate: string
@@ -90,8 +93,12 @@ export default function MyInvoicesPage() {
   const getInvoiceCalculations = (invoice: Invoice) => {
     const consumption = Number(invoice.consumption) || 0
     const totalAmount = Number(invoice.totalAmount) || 0
-    const baseCharge = 143 // Default base charge
-    const consumptionCost = consumption > 0 ? totalAmount - baseCharge : totalAmount
+    const lateFeeAmount = Number(invoice.lateFeeAmount) || 0
+    const baseCharge = Number(invoice.baseCharge) || 0
+    const consumptionCost =
+      consumption > 0
+        ? totalAmount - lateFeeAmount - baseCharge
+        : totalAmount - lateFeeAmount
     const unitPrice = consumption > 0 ? consumptionCost / consumption : 0
     return { baseCharge, unitPrice, consumptionCost }
   }
@@ -202,12 +209,24 @@ export default function MyInvoicesPage() {
                 <TableBody>
                   {filteredInvoices.map((invoice) => (
                     <TableRow key={invoice.id}>
-                      <TableCell className="font-medium">{invoice.invoiceNumber}</TableCell>
+                      <TableCell className="font-medium">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {invoice.invoiceNumber}
+                          {invoice.isEstimated && (
+                            <Badge variant="outline">Estimativa</Badge>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell>{new Date(invoice.issuanceDate).toLocaleDateString("pt-PT")}</TableCell>
                       <TableCell>{new Date(invoice.dueDate).toLocaleDateString("pt-PT")}</TableCell>
                       <TableCell>{Number(invoice.consumption).toFixed(2)}</TableCell>
                       <TableCell className="font-semibold">
                         {Number(invoice.totalAmount).toLocaleString("pt-PT", { minimumFractionDigits: 2 })}
+                        {Number(invoice.lateFeeAmount) > 0 && (
+                          <div className="text-xs font-normal text-destructive">
+                            Inclui multa de {Number(invoice.lateFeeAmount).toFixed(2)} MT
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge className={getStatusColor(invoice.status)}>{invoice.status}</Badge>
@@ -263,6 +282,14 @@ export default function MyInvoicesPage() {
                         </span>
                         <span className="font-semibold">{consumptionCost.toFixed(2)} MT</span>
                       </div>
+                      {Number(selectedInvoice.lateFeeAmount) > 0 && (
+                        <div className="flex justify-between text-destructive">
+                          <span>Multa por atraso</span>
+                          <span className="font-semibold">
+                            {Number(selectedInvoice.lateFeeAmount).toFixed(2)} MT
+                          </span>
+                        </div>
+                      )}
                       <div className="border-t border-neutral-200 pt-3 flex justify-between">
                         <span className="font-semibold">Total</span>
                         <span className="text-lg font-bold text-primary">

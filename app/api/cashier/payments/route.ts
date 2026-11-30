@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
 import { Decimal } from "@prisma/client/runtime/library"
+import { applyLateFeeIfDue, invoiceTotalWithLateFee } from "@/lib/billing"
+import { subscriptionWriteGuard } from "@/lib/subscription"
 
 const VALID_PAYMENT_METHODS = ["CASH", "CARD", "BANK_TRANSFER", "EMOLA", "MPESA"]
 
@@ -64,6 +66,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
+    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    if (subscriptionError) return subscriptionError
+
     const body = await request.json()
 
     // Validation
@@ -83,90 +88,105 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Amount must be greater than 0" }, { status: 400 })
     }
 
-    // Get invoice
-    const invoice = await prisma.invoice.findUnique({
-      where: { id: body.invoiceId },
-      include: { contract: {include:{client:{select:{name:true}}}} },
-    })
+    const outcome = await prisma.$transaction(async (transaction) => {
+      const invoiceAccess = await transaction.invoice.findUnique({
+        where: { id: body.invoiceId },
+        select: { companyId: true },
+      })
 
-    if (!invoice) {
-      return NextResponse.json({ error: "Invoice not found" }, { status: 404 })
-    }
+      if (!invoiceAccess) {
+        return { error: "Invoice not found", status: 404 as const }
+      }
 
-    // Verify ownership
-    if (invoice.companyId !== session.user.companyId) {
-      return NextResponse.json({ error: "Unauthorized - invoice not in your company" }, { status: 403 })
-    }
+      if (invoiceAccess.companyId !== session.user.companyId) {
+        return {
+          error: "Unauthorized - invoice not in your company",
+          status: 403 as const,
+        }
+      }
 
-    // Check if invoice is already paid
-    if (invoice.status === "PAID") {
-      return NextResponse.json({ error: "Invoice is already paid" }, { status: 400 })
-    }
+      await applyLateFeeIfDue(transaction, body.invoiceId, new Date())
 
-    // Calculate total paid
-    const totalPaid = await prisma.payment.aggregate({
-      where: { invoiceId: body.invoiceId },
-      _sum: { amount: true },
-    })
+      const invoice = await transaction.invoice.findUnique({
+        where: { id: body.invoiceId },
+        include: { contract: { include: { client: { select: { name: true } } } } },
+      })
 
-    const alreadyPaid = totalPaid._sum.amount || new Decimal(0)
-    const remainingAmount = invoice.totalAmount.minus(alreadyPaid)
+      if (!invoice) {
+        return { error: "Invoice not found", status: 404 as const }
+      }
 
-    // Prevent overpayment
-    if (amount.gt(remainingAmount)) {
-      return NextResponse.json(
-        {
+      if (invoice.companyId !== session.user.companyId) {
+        return {
+          error: "Unauthorized - invoice not in your company",
+          status: 403 as const,
+        }
+      }
+
+      if (invoice.status === "PAID") {
+        return { error: "Invoice is already paid", status: 400 as const }
+      }
+
+      const totalPaid = await transaction.payment.aggregate({
+        where: { invoiceId: body.invoiceId },
+        _sum: { amount: true },
+      })
+      const alreadyPaid = totalPaid._sum.amount || new Decimal(0)
+      const totalDue = invoiceTotalWithLateFee(invoice)
+      const remainingAmount = totalDue.minus(alreadyPaid)
+
+      if (amount.gt(remainingAmount)) {
+        return {
           error: `Payment exceeds remaining amount. Remaining: ${remainingAmount}MT, attempted: ${amount}MT`,
+          status: 400 as const,
+        }
+      }
+
+      const payment = await transaction.payment.create({
+        data: {
+          companyId: session.user.companyId!,
+          invoiceId: body.invoiceId,
+          clientId: invoice.contract.clientId,
+          amount,
+          paymentMethod: body.paymentMethod,
+          paymentReference: body.paymentReference || null,
+          receiptNumber: generateReceiptNumber(),
+          recordedById: session.user.id,
+          notes: body.notes || null,
         },
-        { status: 400 },
+      })
+
+      if (alreadyPaid.plus(amount).gte(totalDue)) {
+        await transaction.invoice.update({
+          where: { id: body.invoiceId },
+          data: { status: "PAID" },
+        })
+      }
+
+      await transaction.log.create({
+        data: {
+          companyId: session.user.companyId,
+          userId: session.user.id,
+          action: "CREATE_PAYMENT",
+          entity: "Client",
+          entityId: invoice.contract.clientId,
+          description: `Cliente "${invoice.contract.client.name}" Pagamento efectuado com sucesso para factura ${body.invoiceNumber}.`,
+          ipAddress: request.headers.get("x-forwarded-for") || "unknown",
+          userAgent: request.headers.get("user-agent") || "unknown",
+        },
+      })
+
+      return { payment }
+    })
+
+    if ("error" in outcome) {
+      return NextResponse.json(
+        { error: outcome.error },
+        { status: outcome.status },
       )
     }
 
-    // Create payment
-    const payment = await prisma.payment.create({
-      data: {
-        companyId: session.user.companyId!,
-        invoiceId: body.invoiceId,
-        clientId: invoice.contract.clientId,
-        amount,
-        paymentMethod: body.paymentMethod,
-        paymentReference: body.paymentReference || null,
-        receiptNumber: generateReceiptNumber(),
-        recordedById: session.user.id,
-        notes: body.notes || null,
-      },
-    })
-
-    // Update invoice status if fully paid
-    const newTotalPaid = alreadyPaid.plus(amount)
-
-    if (newTotalPaid.gte(invoice.totalAmount)) {
-      await prisma.invoice.update({
-        where: { id: body.invoiceId },
-        data: { status: "PAID" },
-      })
-      console.log(`Invoice ${invoice.invoiceNumber} marked as PAID`)
-    } else if (invoice.status === "OVERDUE") {
-      // Keep OVERDUE status if still unpaid after due date
-      // Status will be updated by a separate job if needed
-    }
-
-     await prisma.log.create({
-    data: {
-      companyId: session.user.companyId,
-      userId: session.user.id,
-      action: "CREATE_PAYMENT",
-      entity: "Client",
-      entityId: invoice.contract.clientId,
-      description: `Cliente "${invoice.contract.client.name}" Pagamento efectuado com sucesso para factura ${body.invoiceNumber}.`,
-      ipAddress: request.headers.get("x-forwarded-for") || "unknown",
-      userAgent: request.headers.get("user-agent") || "unknown",
-    },
-  })
-
-    //console.log(`Payment recorded: ${payment.receiptNumber} for invoice ${invoice.invoiceNumber}`)
-
-    return NextResponse.json({ payment }, { status: 201 })
+    return NextResponse.json({ payment: outcome.payment }, { status: 201 })
   } catch (error) {
     console.error("Error creating payment:", error)
     return NextResponse.json({ error: "Failed to create payment" }, { status: 500 })

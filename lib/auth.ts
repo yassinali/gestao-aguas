@@ -8,6 +8,7 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {} as any),
   emailAndPassword: {
     enabled: true,
+    autoSignIn: true,
   },
   appName: "Water Utility Management",
   baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000",

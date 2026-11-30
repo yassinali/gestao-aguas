@@ -34,9 +34,11 @@ interface Invoice {
   invoiceNumber: string;
   consumption: number;
   totalAmount: number;
+  lateFeeAmount: number;
   payments: Payment[];
   status: string;
   isOverdue: boolean;
+  isEstimated: boolean;
   issuanceDate: string;
   dueDate: string;
   remainingAmount?: number; // Calculado dinamicamente
@@ -216,11 +218,21 @@ export default function ClientInvoicesPage() {
                       className={invoice.isOverdue ? "bg-red-50" : ""}
                     >
                       <TableCell className="font-medium">
-                        {invoice.invoiceNumber}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {invoice.invoiceNumber}
+                          {invoice.isEstimated && (
+                            <Badge variant="outline">Estimativa</Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>{invoice.consumption}</TableCell>
                       <TableCell className="font-semibold">
                         {Number(invoice.totalAmount).toFixed(2)} MT
+                        {Number(invoice.lateFeeAmount) > 0 && (
+                          <div className="text-xs font-normal text-destructive">
+                            Inclui multa de {Number(invoice.lateFeeAmount).toFixed(2)} MT
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell
                         className={invoice.isOverdue ? "text-red-600 font-bold" : ""}

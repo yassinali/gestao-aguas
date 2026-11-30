@@ -45,6 +45,8 @@ export async function GET(request: Request) {
         meterId: true,
         consumption: true,
         totalAmount: true,
+        lateFeeAmount: true,
+        isEstimated: true,
         issuanceDate: true,
         dueDate: true,
         issuedById: true,
@@ -79,9 +81,11 @@ export async function GET(request: Request) {
 
     // Conversão de Decimal para Number
     const currentConsumption = Number(invoice.consumption);
-    const totalAmount = Number(invoice.totalAmount); // total já inclui IVA
+    const lateFeeAmount = Number(invoice.lateFeeAmount);
+    const totalAmount = Number(invoice.totalAmount);
+    const totalDue = totalAmount + lateFeeAmount;
     const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-    const remainingAmount = totalAmount - totalPaid;
+    const remainingAmount = totalDue - totalPaid;
 
     // Cálculo de subtotal, IVA e preço unitário
     const subtotal = totalAmount / 1.16; // retirando IVA de 16%
@@ -173,6 +177,11 @@ export async function GET(request: Request) {
 
           <div class="invoice-title">FACTURA</div>
           <div class="invoice-number">${invoice.invoiceNumber}</div>
+          ${
+            invoice.isEstimated
+              ? '<div style="text-align: center; margin-bottom: 15px; font-weight: bold;">CONSUMO ESTIMADO</div>'
+              : ""
+          }
 
           <div class="two-columns">
             <div class="section">
@@ -224,7 +233,7 @@ export async function GET(request: Request) {
           </div>
 
           <div class="section">
-            <div class="section-title">LEITURAS</div>
+            <div class="section-title">${invoice.isEstimated ? "CONSUMO ESTIMADO" : "LEITURAS"}</div>
             <table class="table">
               <tr>
                 <th>Data</th>
@@ -233,9 +242,9 @@ export async function GET(request: Request) {
                 <th>Consumo</th>
               </tr>
               <tr>
-                <td>${issuanceDate}</td>
-                <td class="number">${previousConsumption}</td>
-                <td>${issuanceDate}</td>
+                <td>${invoice.isEstimated ? "Estimativa" : issuanceDate}</td>
+                <td class="number">${invoice.isEstimated ? "—" : previousConsumption}</td>
+                <td>${invoice.isEstimated ? "Estimativa" : issuanceDate}</td>
                 <td class="number">${currentConsumption}m³</td>
               </tr>
             </table>
@@ -267,7 +276,7 @@ export async function GET(request: Request) {
             </div>
             <div class="totals-row">
               <span>MULTA</span>
-              <span>0,00</span>
+              <span>${lateFeeAmount.toFixed(2)}</span>
             </div>
             <div class="totals-row">
               <span>IVA (16%)</span>
@@ -278,7 +287,7 @@ export async function GET(request: Request) {
           <div class="totals-box">
             <div class="totals-row">
               <span><strong>TOTAL DA FACTURA</strong></span>
-              <span><strong>${totalAmount.toFixed(2)} MT</strong></span>
+              <span><strong>${totalDue.toFixed(2)} MT</strong></span>
             </div>
             <div class="totals-row" style="margin-top: 8px;">
               <span><strong>SALDO TOTAL A PAGAR</strong></span>

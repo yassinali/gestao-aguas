@@ -61,11 +61,14 @@ export async function GET(request: Request) {
         (sum, p) => sum + Number(p.amount),
         0
       );
-      const remainingAmount = Number(invoice.totalAmount) - totalPaid;
+      const totalAmount =
+        Number(invoice.totalAmount) + Number(invoice.lateFeeAmount);
+      const remainingAmount = totalAmount - totalPaid;
       const isOverdue = invoice.status === "PENDING" && invoice.dueDate < now;
 
       return {
         ...invoice,
+        totalAmount,
         remainingAmount,
         isOverdue,
       };

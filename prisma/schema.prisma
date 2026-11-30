@@ -11,7 +11,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-
 // User model for authentication
 model User {
   id            String   @id @default(cuid())
@@ -31,21 +30,21 @@ model User {
   postalCode String?
 
   // Relations
-  clients       Client[]       @relation("CreatedBy")
-  invoices      Invoice[]      @relation("IssuedBy")
-  payments      Payment[]      @relation("RecordedBy")
-  meterReadings MeterReading[] @relation("RecordedBy")
-  accounts      Account[]
-  sessions      Session[]
-  metersReplaced Meter[]       @relation("MeterReplacedBy")
+  clients        Client[]       @relation("CreatedBy")
+  invoices       Invoice[]      @relation("IssuedBy")
+  payments       Payment[]      @relation("RecordedBy")
+  meterReadings  MeterReading[] @relation("RecordedBy")
+  accounts       Account[]
+  sessions       Session[]
+  metersReplaced Meter[]        @relation("MeterReplacedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  logs      Log[]
 
   @@index([companyId])
   @@index([email])
   @@map("user")
-  logs Log[]
 }
 
 enum UserRole {
@@ -113,6 +112,9 @@ model Company {
   city     String
   province String
 
+  trialEndsAt DateTime?
+  paidUntil   DateTime?
+
   // Payment config
   acceptCash         Boolean @default(true)
   acceptCard         Boolean @default(false)
@@ -129,6 +131,11 @@ model Company {
   minimumCharge      Decimal @default(300)
   minimumCubicMeters Int     @default(5)
   pricePerCubicMeter Decimal @default(100)
+
+  enableEstimatedInvoices    Boolean @default(true)
+  billingDay                 Int     @default(27)
+  estimatedInvoiceSampleSize Int     @default(4)
+  lateFeePercentage          Decimal @default(0) @db.Decimal(5, 2)
 
   // Logo
   logo String?
@@ -152,29 +159,29 @@ model Company {
 ///////////////////////////////////////////////////////////
 
 model Client {
-  id             String     @id @default(cuid())
-  companyId      String
-  company        Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  email          String
-  phone          String
-  name           String
-  address        String
+  email   String
+  phone   String
+  name    String
+  address String
 
-  isActive       Boolean    @default(true)
-  connectionDate DateTime   @default(now())
+  isActive       Boolean  @default(true)
+  connectionDate DateTime @default(now())
 
-  createdById    String
-  createdBy      User       @relation("CreatedBy", fields: [createdById], references: [id])
+  createdById String
+  createdBy   User   @relation("CreatedBy", fields: [createdById], references: [id])
 
   // Relations
-  contracts      Contract[]
-  invoices       Invoice[]
-  payments       Payment[]
-  readings       MeterReading[]
+  contracts Contract[]
+  invoices  Invoice[]
+  payments  Payment[]
+  readings  MeterReading[]
 
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([companyId, email])
   @@index([companyId])
@@ -182,18 +189,17 @@ model Client {
   @@map("clients")
 }
 
-
 ///////////////////////////////////////////////////////////
 // CONTRACT MODEL – UM CLIENTE PODE TER VÁRIOS CONTRATOS
 ///////////////////////////////////////////////////////////
 
 model Contract {
-  id             String    @id @default(cuid())
-  companyId      String
-  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  clientId       String
-  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   contractNumber Int
   isActive       Boolean   @default(true)
@@ -201,59 +207,58 @@ model Contract {
   endDate        DateTime?
 
   // Relations
-  meters         Meter[]
-  readings       MeterReading[]
-  invoices       Invoice[]
+  meters   Meter[]
+  readings MeterReading[]
+  invoices Invoice[]
 
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([companyId, contractNumber])
   @@index([clientId])
   @@map("contracts")
 }
 
-
 ///////////////////////////////////////////////////////////
 // METER MODEL – CONTADOR LIGADO AO CONTRATO (NÃO AO CLIENTE)
 ///////////////////////////////////////////////////////////
 
 model Meter {
-  id                String      @id @default(cuid())
-  companyId         String
-  company           Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  contractId        String
-  contract          Contract    @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
-  meterNumber       String
-  serialNumber      String
+  meterNumber  String
+  serialNumber String
 
-  status            MeterStatus @default(ACTIVE)
-  installationDate  DateTime    @default(now())
-  lastReading       Decimal     @default(0)
-  lastReadingDate   DateTime?
+  status           MeterStatus @default(ACTIVE)
+  installationDate DateTime    @default(now())
+  lastReading      Decimal     @default(0)
+  lastReadingDate  DateTime?
 
-  isCurrentMeter    Boolean     @default(true)
+  isCurrentMeter Boolean @default(true)
 
   // Replacement Tracking
-  replacedAt        DateTime?
-  replacedById      String?     @unique
-  replacedBy        Meter?      @relation("MeterReplacement", fields: [replacedById], references: [id])
-  replacedMeter     Meter?      @relation("MeterReplacement")
+  replacedAt    DateTime?
+  replacedById  String?   @unique
+  replacedBy    Meter?    @relation("MeterReplacement", fields: [replacedById], references: [id])
+  replacedMeter Meter?    @relation("MeterReplacement")
 
-  replacedByUserId  String?
-  replacedByUser    User?       @relation("MeterReplacedBy", fields: [replacedByUserId], references: [id])
+  replacedByUserId String?
+  replacedByUser   User?   @relation("MeterReplacedBy", fields: [replacedByUserId], references: [id])
 
   replacementReason String?
   notes             String?
 
   // Relations
-  readings          MeterReading[]
-  invoices          Invoice[]     @relation("InvoiceMeter")
+  readings MeterReading[]
+  invoices Invoice[]      @relation("InvoiceMeter")
 
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([companyId, meterNumber])
   @@index([contractId])
@@ -269,87 +274,89 @@ enum MeterStatus {
   REPLACED
 }
 
-
 ///////////////////////////////////////////////////////////
 // READINGS – LIGADAS AO CONTRATO + CONTADOR
 ///////////////////////////////////////////////////////////
 
 model MeterReading {
-  id              String   @id @default(cuid())
-  companyId       String
+  id        String @id @default(cuid())
+  companyId String
 
-  contractId      String
-  contract        Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
-  meterId         String
-  meter           Meter    @relation(fields: [meterId], references: [id], onDelete: Cascade)
+  meterId String
+  meter   Meter  @relation(fields: [meterId], references: [id], onDelete: Cascade)
 
   reading         Decimal
   previousReading Decimal
   consumption     Decimal
 
-  readingDate     DateTime @default(now())
+  readingDate DateTime @default(now())
 
-  recordedById    String
-  recordedBy      User     @relation("RecordedBy", fields: [recordedById], references: [id])
+  recordedById String
+  recordedBy   User   @relation("RecordedBy", fields: [recordedById], references: [id])
 
-  notes           String?
+  notes String?
 
-  createdAt       DateTime @default(now())
+  createdAt DateTime @default(now())
+  clients   Client[]
 
   @@index([meterId])
   @@index([contractId])
   @@index([readingDate])
   @@map("readings")
-  clients Client[]
 }
-
-
 
 ///////////////////////////////////////////////////////////
 // INVOICE – LIGADA AO CONTRATO + CONTADOR
 ///////////////////////////////////////////////////////////
 
 model Invoice {
-  id              String        @id @default(cuid())
-  companyId       String
-  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  contractId      String
-  contract        Contract      @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
-  meterId         String
-  meter           Meter?        @relation("InvoiceMeter", fields: [meterId], references: [id])
+  meterId String
+  meter   Meter? @relation("InvoiceMeter", fields: [meterId], references: [id])
 
   invoiceNumber   String
   previousReading Decimal
   currentReading  Decimal
   consumption     Decimal
 
-  baseCharge      Decimal
-  unitPrice       Decimal
-  totalAmount     Decimal
+  baseCharge         Decimal
+  unitPrice          Decimal
+  totalAmount        Decimal
+  isEstimated        Boolean   @default(false)
+  estimatedForPeriod DateTime?
+  lateFeeAmount      Decimal   @default(0) @db.Decimal(12, 2)
+  lateFeeAppliedAt   DateTime?
 
-  issuanceDate    DateTime      @default(now())
-  dueDate         DateTime
-  status          InvoiceStatus @default(PENDING)
-  notes           String?
+  issuanceDate DateTime      @default(now())
+  dueDate      DateTime
+  status       InvoiceStatus @default(PENDING)
+  notes        String?
 
-  issuedById      String
-  issuedBy        User          @relation("IssuedBy", fields: [issuedById], references: [id])
+  issuedById String
+  issuedBy   User   @relation("IssuedBy", fields: [issuedById], references: [id])
 
-  payments        Payment[]
+  payments Payment[]
 
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  clients   Client[]
 
   @@unique([companyId, invoiceNumber])
+  @@unique([meterId, estimatedForPeriod])
   @@index([contractId])
   @@index([companyId])
   @@index([status])
   @@index([dueDate])
   @@map("invoices")
-  clients Client[]
 }
 
 enum InvoiceStatus {
@@ -359,16 +366,15 @@ enum InvoiceStatus {
   CANCELED
 }
 
-
 // Payment model
 model Payment {
-  id               String        @id @default(cuid())
-  companyId        String
-  invoiceId        String
-  invoice          Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  clientId         String
-  client           Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  
+  id        String  @id @default(cuid())
+  companyId String
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  clientId  String
+  client    Client  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
   amount           Decimal
   paymentMethod    PaymentMethod
   paymentReference String?
@@ -377,9 +383,9 @@ model Payment {
   recordedBy       User          @relation("RecordedBy", fields: [recordedById], references: [id])
   paymentDate      DateTime      @default(now())
   notes            String?
-  
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([invoiceId])
   @@index([clientId])
@@ -396,20 +402,20 @@ enum PaymentMethod {
 }
 
 model Log {
-  id            String   @id @default(cuid())
-  companyId     String?
-  userId        String?
-  action        String   // Ex: "CREATE_CLIENT", "UPDATE_METER", "DELETE_USER"
-  entity        String   // Ex: "Client", "Meter", "Payment"
-  entityId      String?  // ID do registo afetado
-  description   String?  // Texto descritivo da ação
-  ipAddress     String?  // IP do utilizador que executou a ação
-  userAgent     String?  // Navegador ou aplicação usada
-  createdAt     DateTime @default(now())
+  id          String   @id @default(cuid())
+  companyId   String?
+  userId      String?
+  action      String // Ex: "CREATE_CLIENT", "UPDATE_METER", "DELETE_USER"
+  entity      String // Ex: "Client", "Meter", "Payment"
+  entityId    String? // ID do registo afetado
+  description String? // Texto descritivo da ação
+  ipAddress   String? // IP do utilizador que executou a ação
+  userAgent   String? // Navegador ou aplicação usada
+  createdAt   DateTime @default(now())
 
   // Relações opcionais (caso tenhas estas tabelas)
-  company       Company? @relation(fields: [companyId], references: [id])
-  user          User?    @relation(fields: [userId], references: [id])
+  company Company? @relation(fields: [companyId], references: [id])
+  user    User?    @relation(fields: [userId], references: [id])
 }
 
 model Verification {

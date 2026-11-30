@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     const clientsWithDebt = delinquentClients.map((client) => {
       const totalDebt = client.invoices.reduce((sum, invoice) => {
         const totalPaid = invoice.payments.reduce((paid, p) => paid + Number(p.amount), 0)
-        return sum + (Number(invoice.totalAmount) - totalPaid)
+        return sum + Number(invoice.totalAmount) + Number(invoice.lateFeeAmount) - totalPaid
       }, 0)
 
       return {

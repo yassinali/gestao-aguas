@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import { NextResponse } from "next/server";
+import { subscriptionWriteGuard } from "@/lib/subscription";
 
 export async function POST(request: Request) {
   try {
@@ -13,6 +14,9 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
     const { meterId, reading, previousReading, notes } = body;

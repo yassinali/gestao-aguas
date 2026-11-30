@@ -29,6 +29,10 @@ interface CompanySettings {
   minimumCharge: number;
   minimumCubicMeters: number;
   pricePerCubicMeter: number;
+  enableEstimatedInvoices: boolean;
+  billingDay: number;
+  estimatedInvoiceSampleSize: number;
+  lateFeePercentage: number;
   acceptCash: boolean;
   acceptCard: boolean;
   acceptBankTransfer: boolean;
@@ -178,9 +182,10 @@ export default function CompanyPage() {
       </div>
 
       <Tabs defaultValue="general" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-5">
           <TabsTrigger value="general">Geral</TabsTrigger>
           <TabsTrigger value="pricing">Preços</TabsTrigger>
+          <TabsTrigger value="billing">Faturação</TabsTrigger>
           <TabsTrigger value="payments">Pagamentos</TabsTrigger>
           <TabsTrigger value="preview">Pré-visualização</TabsTrigger>
         </TabsList>
@@ -385,6 +390,116 @@ export default function CompanyPage() {
                   MT
                 </AlertDescription>
               </Alert>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="billing" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Faturação automática e multas</CardTitle>
+              <CardDescription>
+                Configure estimativas mensais para contadores sem leitura e a
+                multa aplicada após o vencimento.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="flex items-start gap-3">
+                <Checkbox
+                  id="enableEstimatedInvoices"
+                  checked={settings.enableEstimatedInvoices}
+                  onCheckedChange={(checked) =>
+                    handleSettingsChange({
+                      ...settings,
+                      enableEstimatedInvoices: checked === true,
+                    })
+                  }
+                />
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="enableEstimatedInvoices"
+                    className="cursor-pointer font-medium"
+                  >
+                    Emitir faturas estimadas automaticamente
+                  </Label>
+                  <p className="text-xs text-neutral-medium">
+                    No dia definido, emite uma fatura quando não houve leitura
+                    nem outra fatura no período.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="billingDay">Dia mensal de emissão</Label>
+                  <Input
+                    id="billingDay"
+                    type="number"
+                    min="1"
+                    max="28"
+                    step="1"
+                    value={settings.billingDay}
+                    onChange={(event) =>
+                      handleSettingsChange({
+                        ...settings,
+                        billingDay: Number.parseInt(event.target.value, 10) || 1,
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-neutral-medium">
+                    Escolha um dia entre 1 e 28.
+                  </p>
+                </div>
+
+                <div>
+                  <Label htmlFor="estimatedInvoiceSampleSize">
+                    Faturas reais usadas na estimativa
+                  </Label>
+                  <Input
+                    id="estimatedInvoiceSampleSize"
+                    type="number"
+                    min="3"
+                    max="4"
+                    step="1"
+                    value={settings.estimatedInvoiceSampleSize}
+                    onChange={(event) =>
+                      handleSettingsChange({
+                        ...settings,
+                        estimatedInvoiceSampleSize:
+                          Number.parseInt(event.target.value, 10) || 3,
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-neutral-medium">
+                    Média das últimas 3 ou 4 faturas com leitura.
+                  </p>
+                </div>
+              </div>
+
+              <div className="max-w-sm">
+                <Label htmlFor="lateFeePercentage">
+                  Multa após o vencimento (%)
+                </Label>
+                <Input
+                  id="lateFeePercentage"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={settings.lateFeePercentage}
+                  onChange={(event) =>
+                    handleSettingsChange({
+                      ...settings,
+                      lateFeePercentage:
+                        Number.parseFloat(event.target.value) || 0,
+                    })
+                  }
+                />
+                <p className="mt-1 text-xs text-neutral-medium">
+                  Aplicada uma única vez ao saldo em aberto depois da data de
+                  vencimento. Use 0 para desativar.
+                </p>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

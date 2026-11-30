@@ -38,7 +38,7 @@ export default function SignUpPage() {
     setSuccessMessage(null)
 
     if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match")
+      setError("As palavras-passe não coincidem.")
       setIsLoading(false)
       return
     }
@@ -51,15 +51,13 @@ export default function SignUpPage() {
       })
 
       if (result.error) {
-        setError(result.error.message || "Sign up failed")
+        setError(result.error.message || "Não foi possível criar a conta.")
       } else {
-        setSuccessMessage("Account created successfully! Redirecting to sign in...")
-        setTimeout(() => {
-          router.push("/auth/sign-in")
-        }, 2000)
+        setSuccessMessage("Conta criada! Vamos configurar os dados da sua empresa...")
+        router.push("/onboarding")
       }
     } catch (err) {
-      setError("An error occurred. Please try again.")
+      setError("Ocorreu um erro. Tente novamente.")
       console.error(err)
     } finally {
       setIsLoading(false)
@@ -72,8 +70,8 @@ export default function SignUpPage() {
         <div className="flex justify-center mb-4">
           <Droplet className="w-8 h-8 text-primary" />
         </div>
-        <CardTitle className="text-2xl">Join AquaFlow</CardTitle>
-        <CardDescription>Create a new account as a client</CardDescription>
+        <CardTitle className="text-2xl">Criar conta AquaFlow</CardTitle>
+        <CardDescription>Registe-se e configure a sua empresa para começar o teste gratuito de 15 dias.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -81,11 +79,11 @@ export default function SignUpPage() {
           {successMessage && <div className="p-3 rounded-lg bg-green-50 text-green-700 text-sm">{successMessage}</div>}
 
           <div className="space-y-2">
-            <Label htmlFor="name">Full Name</Label>
+            <Label htmlFor="name">Nome completo</Label>
             <Input
               id="name"
               name="name"
-              placeholder="John Doe"
+              placeholder="O seu nome"
               value={formData.name}
               onChange={handleChange}
               required
@@ -94,12 +92,12 @@ export default function SignUpPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email">E-mail</Label>
             <Input
               id="email"
               name="email"
               type="email"
-              placeholder="your@email.com"
+              placeholder="seu@email.com"
               value={formData.email}
               onChange={handleChange}
               required
@@ -108,7 +106,7 @@ export default function SignUpPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password">Palavra-passe</Label>
             <Input
               id="password"
               name="password"
@@ -122,7 +120,7 @@ export default function SignUpPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="confirmPassword">Confirm Password</Label>
+            <Label htmlFor="confirmPassword">Confirmar palavra-passe</Label>
             <Input
               id="confirmPassword"
               name="confirmPassword"
@@ -136,15 +134,15 @@ export default function SignUpPage() {
           </div>
 
           <Button type="submit" className="w-full" disabled={isLoading || !!successMessage}>
-            {isLoading ? "Creating account..." : "Sign Up"}
+            {isLoading ? "A criar conta..." : "Registar"}
           </Button>
         </form>
 
         <div className="mt-6 text-center text-sm">
           <p className="text-neutral-medium">
-            Already have an account?{" "}
+            Já tem uma conta?{" "}
             <Link href="/auth/sign-in" className="text-primary font-semibold hover:underline">
-              Sign in
+              Iniciar sessão
             </Link>
           </p>
         </div>

@@ -21,6 +21,7 @@ export function Sidebar({ userRole, className, onNavigate }: SidebarProps) {
 
     const adminItems = [
       ...commonItems,
+      { href: "/dashboard/plan", label: "Plano e pagamento", icon: CreditCard },
       { href: "/dashboard/clients", label: "Clientes", icon: Users },
       { href: "/dashboard/readings", label: "Leituras de Contadores", icon: FileText },
       { href: "/dashboard/meters", label: "Contadores", icon: FileText },

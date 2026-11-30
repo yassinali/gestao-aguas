@@ -5,9 +5,27 @@ import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Header } from "@/components/dashboard/header";
 import { useSessionData } from "@/lib/hooks/useSessionData";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+type SubscriptionNotice = {
+  active: boolean;
+  requiresOnboarding: boolean;
+};
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { data: session, isPending } = useSessionData();
+  const [subscription, setSubscription] = useState<SubscriptionNotice | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    fetch("/api/subscription")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Não foi possível consultar o plano.");
+        setSubscription(await response.json());
+      })
+      .catch((error) => console.error("Erro ao consultar o plano:", error));
+  }, [session]);
 
   if (isPending) {
     return (
@@ -21,6 +39,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     redirect("/auth/sign-in");
   }
 
+  if (!session.user.companyId) {
+    redirect("/onboarding");
+  }
+
   const userForHeader = {
     name: session.user.name,
     email: session.user.email,
@@ -32,6 +54,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <Sidebar userRole={session.user.role} className="hidden shrink-0 md:flex" />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header user={userForHeader} userRole={session.user.role} />
+        {subscription && !subscription.active && !subscription.requiresOnboarding && (
+          <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-8">
+            <span>Plano expirado: acesso apenas para consulta.</span>
+            <Link href="/dashboard/plan" className="shrink-0 font-semibold underline">
+              Ver plano
+            </Link>
+          </div>
+        )}
         <main className="min-h-0 flex-1 overflow-auto">{children}</main>
       </div>
     </div>

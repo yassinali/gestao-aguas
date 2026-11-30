@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { subscriptionWriteGuard } from "@/lib/subscription";
 
 export async function GET(request: Request) {
   try {
@@ -125,6 +126,9 @@ export async function POST(request: Request) {
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    if (subscriptionError) return subscriptionError;
 
     const data = await request.json();
 

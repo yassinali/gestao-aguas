@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
+import { subscriptionWriteGuard } from "@/lib/subscription"
 
 function generateInvoiceNumber(companyId: string, count: number): string {
   const date = new Date()
@@ -29,6 +30,8 @@ export async function GET(request: Request) {
         invoiceNumber: true,
         consumption: true,
         totalAmount: true,
+        lateFeeAmount: true,
+        isEstimated: true,
         status: true,
         issuanceDate: true,
         dueDate: true,
@@ -47,6 +50,7 @@ export async function GET(request: Request) {
 
     const formattedInvoices = invoices.map(({ contract, ...invoice }) => ({
       ...invoice,
+      totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
       clientName: contract.client.name,
       clientPhone: contract.client.phone,
     }))
@@ -67,6 +71,9 @@ export async function POST(request: Request) {
     if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    if (subscriptionError) return subscriptionError
 
     const body = await request.json()
 
@@ -142,7 +149,6 @@ export async function POST(request: Request) {
         invoiceNumber,
         contractId: reading.contractId,
         meterId: reading.meterId,
-       // meterReadingId: reading.id,
         previousReading: reading.previousReading,
         currentReading: reading.reading,
         consumption: reading.consumption,

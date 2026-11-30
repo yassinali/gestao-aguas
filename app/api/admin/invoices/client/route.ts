@@ -54,7 +54,8 @@ export async function GET(request: Request) {
 
     const totalEmDivida = invoices.reduce((acc: number, inv) => {
       // Garante que `totalAmount` é número
-      const totalAmount = Number(inv.totalAmount) || 0;
+      const totalAmount =
+        (Number(inv.totalAmount) || 0) + Number(inv.lateFeeAmount);
 
       // Garante que `payments` existe e soma corretamente
       const totalPago = Array.isArray(inv.payments)
@@ -77,7 +78,10 @@ export async function GET(request: Request) {
 
     // 🔹 Retorno final
     return NextResponse.json({
-      invoices,
+      invoices: invoices.map((invoice) => ({
+        ...invoice,
+        totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
+      })),
       totalEmDivida: Number(totalEmDivida.toFixed(2)),
     });
   } catch (error: unknown) {

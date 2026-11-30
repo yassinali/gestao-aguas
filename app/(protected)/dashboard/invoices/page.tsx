@@ -37,6 +37,8 @@ interface Invoice {
   contract: { client:{name: string} };
   consumption: number;
   totalAmount: number;
+  lateFeeAmount: number;
+  isEstimated: boolean;
   remainingAmount: number;
   dueDate: string;
   status: string;
@@ -233,12 +235,22 @@ export default function InvoicesHistoryPage() {
                         className={invoice.isOverdue ? "bg-red-50" : ""}
                       >
                         <TableCell className="font-medium">
-                          {invoice.invoiceNumber}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {invoice.invoiceNumber}
+                            {invoice.isEstimated && (
+                              <Badge variant="outline">Estimativa</Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell>{invoice.contract.client.name}</TableCell>
                         <TableCell>{invoice.consumption}</TableCell>
                         <TableCell className="font-semibold">
                           {Number(invoice.totalAmount).toFixed(2)} MT
+                          {Number(invoice.lateFeeAmount) > 0 && (
+                            <div className="text-xs font-normal text-destructive">
+                              Inclui multa de {Number(invoice.lateFeeAmount).toFixed(2)} MT
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell
                           className={

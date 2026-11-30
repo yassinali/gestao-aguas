@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
+import { subscriptionWriteGuard } from "@/lib/subscription"
 
 export async function GET(request: Request) {
   try {
@@ -30,11 +31,12 @@ export async function GET(request: Request) {
       },
       select: {
         totalAmount: true,
+        lateFeeAmount: true,
       },
     });
 
     const totalPaidRevenue = paidInvoices.reduce(
-      (sum, inv) => sum + Number(inv.totalAmount),
+      (sum, inv) => sum + Number(inv.totalAmount) + Number(inv.lateFeeAmount),
       0
     );
 
@@ -52,9 +54,12 @@ export async function PUT(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || session.user.role !== "ADMIN" && session.user.role !== "CASHIER") {
+    if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+
+    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    if (subscriptionError) return subscriptionError
 
     const body = await request.json()
 
@@ -65,6 +70,25 @@ export async function PUT(request: Request) {
 
     if (body.acceptBankTransfer && (!body.bankName || !body.bankAccount)) {
       return NextResponse.json({ error: "Bank details required for bank transfers" }, { status: 400 })
+    }
+
+    const billingDay = Number(body.billingDay)
+    const estimatedInvoiceSampleSize = Number(body.estimatedInvoiceSampleSize)
+    const lateFeePercentage = Number(body.lateFeePercentage)
+    if (
+      !Number.isInteger(billingDay) ||
+      billingDay < 1 ||
+      billingDay > 28 ||
+      typeof body.enableEstimatedInvoices !== "boolean" ||
+      ![3, 4].includes(estimatedInvoiceSampleSize) ||
+      !Number.isFinite(lateFeePercentage) ||
+      lateFeePercentage < 0 ||
+      lateFeePercentage > 100
+    ) {
+      return NextResponse.json(
+        { error: "Invalid billing or late fee settings" },
+        { status: 400 }
+      )
     }
 
     const company = await prisma.company.update({
@@ -80,6 +104,10 @@ export async function PUT(request: Request) {
         minimumCharge: new Decimal(body.minimumCharge),
         minimumCubicMeters: body.minimumCubicMeters,
         pricePerCubicMeter: new Decimal(body.pricePerCubicMeter),
+        enableEstimatedInvoices: body.enableEstimatedInvoices === true,
+        billingDay,
+        estimatedInvoiceSampleSize,
+        lateFeePercentage: new Decimal(lateFeePercentage),
         acceptCash: body.acceptCash,
         acceptCard: body.acceptCard,
         acceptBankTransfer: body.acceptBankTransfer,

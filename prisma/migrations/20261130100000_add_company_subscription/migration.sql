@@ -1,0 +1,3 @@
+ALTER TABLE "Company"
+ADD COLUMN "trialEndsAt" TIMESTAMP(3),
+ADD COLUMN "paidUntil" TIMESTAMP(3);

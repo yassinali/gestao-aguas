@@ -15,12 +15,14 @@ export async function GET(request: Request) {
     const invoices = await prisma.invoice.findMany({
       where: {
         companyId: session.user.companyId,
-        status: "PENDING",
+        status: { in: ["PENDING", "OVERDUE"] },
       },
       select: {
         id: true,
         invoiceNumber: true,
         totalAmount: true,
+        lateFeeAmount: true,
+        isEstimated: true,
         contract:{
           include:{
             client:true,
@@ -32,10 +34,10 @@ export async function GET(request: Request) {
       },
     })
 
-    const formattedInvoices = invoices.map((i) => ({
-      ...i,
-      clientName: i.contract.client.name,
-      client: undefined,
+    const formattedInvoices = invoices.map(({ contract, ...invoice }) => ({
+      ...invoice,
+      totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
+      clientName: contract.client.name,
     }))
 
     return NextResponse.json({ invoices: formattedInvoices })

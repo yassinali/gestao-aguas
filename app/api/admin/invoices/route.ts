@@ -24,6 +24,8 @@ export async function GET(request: Request) {
         invoiceNumber: true,
         consumption: true,
         totalAmount: true,
+        lateFeeAmount: true,
+        isEstimated: true,
         status: true,
         issuanceDate: true,
         dueDate: true,
@@ -40,6 +42,7 @@ export async function GET(request: Request) {
 
     const formattedInvoices = invoices.map((i) => ({
       ...i,
+      totalAmount: i.totalAmount.plus(i.lateFeeAmount),
       clientName: i.clients.length > 0 ? i.clients[0].name : null,
       clients: undefined,
     }));
