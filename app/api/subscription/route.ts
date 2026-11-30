@@ -7,6 +7,8 @@ import {
 } from "@/lib/subscription";
 import { getReferralBenefits } from "@/lib/referrals";
 import { NextResponse } from "next/server";
+import { getRequestCompanyId } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -15,10 +17,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const status = await getSubscriptionStatus(session.user.companyId);
+  const companyId = getRequestCompanyId(request, session.user);
+  const status = await getSubscriptionStatus(companyId);
+  const isSuperAdmin = isSuperAdminEmail(session.user.email);
   const referralBenefits =
-    session.user.role === "ADMIN" && session.user.companyId
-      ? await getReferralBenefits(session.user.companyId)
+    (session.user.role === "ADMIN" || isSuperAdmin) && companyId
+      ? await getReferralBenefits(companyId)
       : null;
 
   return NextResponse.json({

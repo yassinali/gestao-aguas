@@ -11,6 +11,7 @@ import { Eye, Download, AlertCircle, CheckCircle } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 interface Invoice {
   id: string
@@ -29,6 +30,7 @@ interface Invoice {
 
 export default function MyInvoicesPage() {
   const { data: session } = useSessionData()
+  const isSuperAdmin = isSuperAdminEmail(session?.user?.email)
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
@@ -106,8 +108,12 @@ export default function MyInvoicesPage() {
   return (
     <div className="p-8 space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-neutral-dark">As Minhas Faturas</h1>
-        <p className="text-neutral-medium mt-2">Consulte e gere as suas faturas de fornecimento de água</p>
+        <h1 className="text-3xl font-bold text-neutral-dark">
+          {isSuperAdmin ? "Facturas da empresa" : "As Minhas Faturas"}
+        </h1>
+        <p className="text-neutral-medium mt-2">
+          {isSuperAdmin ? "Consulte as facturas da empresa seleccionada" : "Consulte e gere as suas faturas de fornecimento de água"}
+        </p>
       </div>
 
       {stats.overdue > 0 && (

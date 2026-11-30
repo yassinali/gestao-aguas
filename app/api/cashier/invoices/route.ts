@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 function generateInvoiceNumber(companyId: string, count: number): string {
   const date = new Date()
@@ -17,13 +19,15 @@ export async function GET(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
 
     const invoices = await prisma.invoice.findMany({
       where: {
-        companyId: session.user.companyId,
+        companyId,
       },
       select: {
         id: true,
@@ -68,11 +72,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
+    const isSuperAdmin = isSuperAdminEmail(session.user.email)
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin)
     if (subscriptionError) return subscriptionError
 
     const body = await request.json()
@@ -84,7 +91,7 @@ export async function POST(request: Request) {
 
     // Get company pricing
     const company = await prisma.company.findUnique({
-      where: { id: session.user.companyId! },
+      where: { id: companyId },
       select: {
         minimumCharge: true,
         minimumCubicMeters: true,
@@ -109,7 +116,7 @@ export async function POST(request: Request) {
     }
 
     // Verify ownership
-    if (reading.companyId !== session.user.companyId) {
+    if (reading.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized - reading not in your company" }, { status: 403 })
     }
 
@@ -138,14 +145,14 @@ export async function POST(request: Request) {
 
     // Generate invoice number
     const invoiceCount = await prisma.invoice.count({
-      where: { companyId: session.user.companyId! },
+      where: { companyId },
     })
-    const invoiceNumber = generateInvoiceNumber(session.user.companyId!, invoiceCount)
+    const invoiceNumber = generateInvoiceNumber(companyId, invoiceCount)
 
     // Create invoice
     const invoice = await prisma.invoice.create({
       data: {
-        companyId: session.user.companyId!,
+        companyId,
         invoiceNumber,
         contractId: reading.contractId,
         meterId: reading.meterId,

@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function GET(request: Request) {
   try {
@@ -18,12 +20,11 @@ export async function GET(request: Request) {
       headers: request.headers,
     });
 
-    if (
-      !session ||
-      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
-    ) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
 
     const searchFilter = search
       ? {
@@ -38,12 +39,12 @@ export async function GET(request: Request) {
 
     // Total de clientes
     const total = await prisma.client.count({
-      where: searchFilter,
+      where: { companyId, ...(searchFilter ?? {}) },
     });
 
     // Paginação segura
     const clients = await prisma.client.findMany({
-      where: searchFilter,
+      where: { companyId, ...(searchFilter ?? {}) },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * pageSize,
       take: pageSize,
@@ -123,11 +124,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     });
 
-    if (!session) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const data = await request.json();
@@ -135,12 +139,12 @@ export async function POST(request: Request) {
     const { name, email, phone, address, meterNumber, serialNumber,currentReading } = data;
 
     const contractNumber = await generateUniqueContractNumber(
-      session.user.companyId
+      companyId
     );
 
     const client = await prisma.client.create({
       data: {
-        companyId: session.user.companyId,
+        companyId,
         createdById: session.user.id,
         name,
         email,
@@ -149,13 +153,13 @@ export async function POST(request: Request) {
 
         contracts: {
           create: {
-            companyId: session.user.companyId,
+            companyId,
             contractNumber,
             isActive: true,
 
             meters: {
               create: {
-                companyId: session.user.companyId,
+                companyId,
                 meterNumber,
                 serialNumber,
                 lastReading: currentReading,

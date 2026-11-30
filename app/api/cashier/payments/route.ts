@@ -4,6 +4,8 @@ import { NextResponse } from "next/server"
 import { Decimal } from "@prisma/client/runtime/library"
 import { applyLateFeeIfDue, invoiceTotalWithLateFee } from "@/lib/billing"
 import { subscriptionWriteGuard } from "@/lib/subscription"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 const VALID_PAYMENT_METHODS = ["CASH", "CARD", "BANK_TRANSFER", "EMOLA", "MPESA"]
 
@@ -20,15 +22,17 @@ export async function GET(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
 
     const { searchParams } = new URL(request.url)
     const invoiceId = searchParams.get("invoiceId")
 
     const where = {
-      companyId: session.user.companyId!,
+      companyId,
       ...(invoiceId && { invoiceId }),
     }
 
@@ -62,11 +66,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
+    const isSuperAdmin = isSuperAdminEmail(session.user.email)
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin)
     if (subscriptionError) return subscriptionError
 
     const body = await request.json()
@@ -98,7 +105,7 @@ export async function POST(request: Request) {
         return { error: "Invoice not found", status: 404 as const }
       }
 
-      if (invoiceAccess.companyId !== session.user.companyId) {
+      if (invoiceAccess.companyId !== companyId) {
         return {
           error: "Unauthorized - invoice not in your company",
           status: 403 as const,
@@ -116,7 +123,7 @@ export async function POST(request: Request) {
         return { error: "Invoice not found", status: 404 as const }
       }
 
-      if (invoice.companyId !== session.user.companyId) {
+      if (invoice.companyId !== companyId) {
         return {
           error: "Unauthorized - invoice not in your company",
           status: 403 as const,
@@ -144,7 +151,7 @@ export async function POST(request: Request) {
 
       const payment = await transaction.payment.create({
         data: {
-          companyId: session.user.companyId!,
+          companyId,
           invoiceId: body.invoiceId,
           clientId: invoice.contract.clientId,
           amount,
@@ -165,7 +172,7 @@ export async function POST(request: Request) {
 
       await transaction.log.create({
         data: {
-          companyId: session.user.companyId,
+          companyId,
           userId: session.user.id,
           action: "CREATE_PAYMENT",
           entity: "Client",

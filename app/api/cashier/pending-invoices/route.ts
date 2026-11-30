@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 
 export async function GET(request: Request) {
   try {
@@ -8,13 +9,15 @@ export async function GET(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
 
     const invoices = await prisma.invoice.findMany({
       where: {
-        companyId: session.user.companyId,
+        companyId,
         status: { in: ["PENDING", "OVERDUE"] },
       },
       select: {

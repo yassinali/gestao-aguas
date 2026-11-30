@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { subscriptionWriteGuard } from "@/lib/subscription";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function GET(request: Request) {
   try {
@@ -9,13 +11,15 @@ export async function GET(request: Request) {
       headers: request.headers,
     });
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
 
     const users = await prisma.user.findMany({
       where: {
-        companyId: session.user.companyId,
+        companyId,
       },
       select: {
         id: true,
@@ -47,11 +51,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     });
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
         email: body.email,
         password: body.password,
         name: body.name,
-        companyId: session.user.companyId,
+        companyId,
       },
     });
 
@@ -78,7 +85,7 @@ export async function POST(request: Request) {
       where: { email: body.email },
       data: {
         role: body.role,
-        companyId: session.user.companyId,
+        companyId,
         emailVerified: true,
       },
     });
@@ -99,11 +106,14 @@ export async function DELETE(request: Request) {
       headers: request.headers,
     });
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const { searchParams } = new URL(request.url);
@@ -121,6 +131,12 @@ export async function DELETE(request: Request) {
       );
     }
 
+    const targetUser = await prisma.user.findFirst({
+      where: { id: userId, companyId },
+      select: { id: true },
+    });
+    if (!targetUser) return NextResponse.json({ error: "Utilizador não encontrado nesta empresa." }, { status: 404 });
+
     const userHasRelation = await prisma.log.count({
       where: { userId: userId },
     })
@@ -133,7 +149,7 @@ export async function DELETE(request: Request) {
     }
 
     await prisma.user.delete({
-      where: { id: userId },
+      where: { id: targetUser.id },
     });
 
     return NextResponse.json({ success: true });

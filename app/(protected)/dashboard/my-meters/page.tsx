@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Droplet, AlertTriangle, CheckCircle } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { toast } from "sonner";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 interface Meter {
   id: string
@@ -32,6 +33,7 @@ interface MeterStats {
 
 export default function MyMetersPage() {
   const { data: session } = useSessionData()
+  const isSuperAdmin = isSuperAdminEmail(session?.user?.email)
   const [meters, setMeters] = useState<Meter[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [selectedMeter, setSelectedMeter] = useState<Meter | null>(null)
@@ -102,8 +104,12 @@ export default function MyMetersPage() {
   return (
     <div className="p-8 space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-neutral-dark">Os Meus Contadores</h1>
-        <p className="text-neutral-medium mt-2">Monitore e gere todos os seus contadores de água</p>
+        <h1 className="text-3xl font-bold text-neutral-dark">
+          {isSuperAdmin ? "Contadores da empresa" : "Os Meus Contadores"}
+        </h1>
+        <p className="text-neutral-medium mt-2">
+          {isSuperAdmin ? "Consulte os contadores da empresa seleccionada" : "Monitore e gere todos os seus contadores de água"}
+        </p>
       </div>
 
       {damagedMeters.length > 0 && (

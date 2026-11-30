@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,18 @@ export default function OnboardingPage() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const referralCode = new URLSearchParams(window.location.search)
+      .get("ref")
+      ?.trim()
+      .toUpperCase()
+      .slice(0, 21);
+
+    if (referralCode) {
+      setValues((previous) => ({ ...previous, referralCode }));
+    }
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

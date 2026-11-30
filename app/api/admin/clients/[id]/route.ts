@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 import { NextResponse, NextRequest } from "next/server";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function PUT(
   request: NextRequest,
@@ -14,11 +16,14 @@ export async function PUT(
       headers: request.headers,
     });
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
@@ -31,8 +36,11 @@ export async function PUT(
       );
     }
 
+    const existingClient = await prisma.client.findFirst({ where: { id, companyId }, select: { id: true } });
+    if (!existingClient) return NextResponse.json({ error: "Client not found" }, { status: 404 });
+
     const client = await prisma.client.update({
-      where: { id },
+      where: { id: existingClient.id },
       data: {
         name,
         email,
@@ -43,7 +51,7 @@ export async function PUT(
 
     await prisma.log.create({
       data: {
-        companyId: session.user.companyId,
+        companyId,
         userId: session.user.id,
         action: "UPDATE_CLIENT",
         entity: "Client",
@@ -75,12 +83,15 @@ export async function GET(
       headers: request.headers,
     });
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const client = await prisma.client.findUnique({
-      where: { id },
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+
+    const client = await prisma.client.findFirst({
+      where: { id, companyId },
       include: {
         contracts: {
           include: {

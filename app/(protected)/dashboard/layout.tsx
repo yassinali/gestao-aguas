@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { Header } from "@/components/dashboard/header";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { SuperAdminWorkspace } from "@/components/dashboard/super-admin-workspace";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -46,10 +47,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!session.user.companyId && !isSuperAdmin) {
     redirect("/onboarding");
   }
-  if (isSuperAdmin && pathname === "/dashboard") {
-    redirect("/dashboard/tickets");
-  }
-
   const userForHeader = {
     name: session.user.name,
     email: session.user.email,
@@ -58,10 +55,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-dvh bg-neutral-light">
-      <Sidebar userRole={session.user.role} isSuperAdmin={isSuperAdmin} className="hidden shrink-0 md:flex" />
+      <Sidebar userRole={isSuperAdmin ? "ADMIN" : session.user.role} isSuperAdmin={isSuperAdmin} className="hidden shrink-0 md:flex" />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header user={userForHeader} userRole={session.user.role} isSuperAdmin={isSuperAdmin} />
-        {subscription && !subscription.active && !subscription.requiresOnboarding && (
+        <Header user={userForHeader} userRole={isSuperAdmin ? "ADMIN" : session.user.role} isSuperAdmin={isSuperAdmin} />
+        {!isSuperAdmin && subscription && !subscription.active && !subscription.requiresOnboarding && (
           <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-8">
             <span>Plano expirado: acesso apenas para consulta.</span>
             <Link href="/dashboard/plan" className="shrink-0 font-semibold underline">
@@ -69,7 +66,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </Link>
           </div>
         )}
-        <main className="min-h-0 flex-1 overflow-auto">{children}</main>
+        <main className="min-h-0 flex-1 overflow-auto">
+          {isSuperAdmin ? <SuperAdminWorkspace>{children}</SuperAdminWorkspace> : children}
+        </main>
       </div>
     </div>
   );

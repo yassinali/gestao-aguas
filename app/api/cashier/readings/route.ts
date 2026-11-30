@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 export async function POST(request: Request) {
   try {
@@ -11,11 +13,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
+    const isSuperAdmin = isSuperAdminEmail(session.user.email)
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin)
     if (subscriptionError) return subscriptionError
 
     // 2️⃣ Receber dados da requisição
@@ -50,7 +55,7 @@ export async function POST(request: Request) {
     }
 
     // 4️⃣ Verificar se o medidor pertence à empresa do usuário
-    if (meter.companyId !== session.user.companyId) {
+    if (meter.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized - meter not in your company" }, { status: 403 })
     }
 
@@ -72,7 +77,7 @@ export async function POST(request: Request) {
     // 8️⃣ Criar registro de leitura
     const reading = await prisma.meterReading.create({
       data: {
-        companyId: session.user.companyId!,
+        companyId,
         meterId: body.meterId,
         contractId: meter.contract.id,
         reading: newReading,

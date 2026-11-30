@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 export async function GET(request: Request) {
   try {
@@ -10,13 +12,16 @@ export async function GET(request: Request) {
       headers: request.headers,
     });
 
-    if (!session || (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+
     // Buscar company
     const company = await prisma.company.findUnique({
-      where: { id: session.user.companyId! },
+      where: { id: companyId },
     });
 
     if (!company) {
@@ -55,11 +60,15 @@ export async function PUT(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || session.user.role !== "ADMIN") {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId)
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
+    const isSuperAdmin = isSuperAdminEmail(session.user.email)
+
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin)
     if (subscriptionError) return subscriptionError
 
     const body = await request.json()
@@ -93,7 +102,7 @@ export async function PUT(request: Request) {
     }
 
     const company = await prisma.company.update({
-      where: { id: session.user.companyId! },
+      where: { id: companyId },
       data: {
         name: body.name,
         taxId: body.taxId,

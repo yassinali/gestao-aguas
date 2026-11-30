@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
+import { isSuperAdminEmail } from "@/lib/super-admin"
 
 export async function GET(request: Request) {
   try {
@@ -8,19 +10,19 @@ export async function GET(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || (session.user.role !== "ADMIN"))  {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"]))  {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
+    const companyId = getRequestCompanyId(request, session.user)
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
+    const isSuperAdmin = isSuperAdminEmail(session.user.email)
 
     const meters = await prisma.meter.findMany({
       where: {
         contract:{
           client: {
-          createdById: session.user.id,
+          ...(isSuperAdmin ? { companyId } : { createdById: session.user.id }),
         },
         }
       },

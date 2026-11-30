@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { getReferralDashboard } from "@/lib/referrals";
+import { PLAN_DURATION_DAYS, TRIAL_DURATION_DAYS } from "@/lib/subscription";
 import { NextResponse } from "next/server";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -9,14 +11,21 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Inicie sessão para continuar." }, { status: 401 });
   }
 
-  if (session.user.role !== "ADMIN" || !session.user.companyId) {
+  if (!hasCompanyRoleAccess(session.user, ["ADMIN"])) {
     return NextResponse.json({ error: "Apenas o administrador da empresa pode consultar as referências." }, { status: 403 });
   }
 
-  const dashboard = await getReferralDashboard(session.user.companyId);
+  const companyId = getRequestCompanyId(request, session.user);
+  if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+
+  const dashboard = await getReferralDashboard(companyId);
   if (!dashboard) {
     return NextResponse.json({ error: "Empresa não encontrada." }, { status: 404 });
   }
 
-  return NextResponse.json(dashboard);
+  return NextResponse.json({
+    ...dashboard,
+    trialDurationDays: TRIAL_DURATION_DAYS,
+    planDurationDays: PLAN_DURATION_DAYS,
+  });
 }

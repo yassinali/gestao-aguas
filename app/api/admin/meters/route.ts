@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { subscriptionWriteGuard } from "@/lib/subscription";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function GET(request: Request) {
   try {
@@ -9,14 +11,14 @@ export async function GET(request: Request) {
       headers: request.headers,
     });
 
-    if (
-      !session ||
-      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
-    ) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
 
     const meters = await prisma.meter.findMany({
+      where: { companyId },
       include: {
         contract: {
           select: {
@@ -51,14 +53,14 @@ export async function POST(request: Request) {
       headers: request.headers,
     });
 
-    if (
-      !session ||
-      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
-    ) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
@@ -80,6 +82,14 @@ export async function POST(request: Request) {
 
    if (replacedMeterId) {
   try {
+    const replacedMeter = await prisma.meter.findFirst({
+      where: { id: replacedMeterId, companyId },
+      select: { id: true },
+    });
+    if (!replacedMeter) {
+      return NextResponse.json({ error: "Contador a substituir não encontrado nesta empresa." }, { status: 404 });
+    }
+
     // Atualiza o contador que está a ser substituído
     const contadorTeste = await prisma.meter.update({
       where: { id: replacedMeterId },
@@ -112,16 +122,17 @@ export async function POST(request: Request) {
     const contract = await prisma.contract.findFirst({
       where: {
         clientId,
-        companyId: session.user.companyId,
+        companyId,
       },
     });
+    if (!contract) return NextResponse.json({ error: "Cliente não encontrado nesta empresa." }, { status: 404 });
 
     const meter = await prisma.meter.create({
       data: {
         meterNumber,
         serialNumber,
-        contractId: contract?.id,
-        companyId: session.user.companyId,
+        contractId: contract.id,
+        companyId,
         status: "ACTIVE",
         isCurrentMeter: true,
         installationDate: new Date(),

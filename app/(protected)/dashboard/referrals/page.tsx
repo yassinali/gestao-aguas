@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Gift } from "lucide-react";
+import { Check, Copy, Gift, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSessionData } from "@/lib/hooks/useSessionData";
@@ -25,6 +25,8 @@ type ReferralDashboard = {
   discountedPriceMzn: number;
   discountPerPaidCompanyPercentage: number;
   maxDiscountPercentage: number;
+  trialDurationDays: number;
+  planDurationDays: number;
   referrals: Referral[];
 };
 
@@ -47,6 +49,7 @@ export default function ReferralsPage() {
   const [dashboard, setDashboard] = useState<ReferralDashboard | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (sessionPending || session?.user.role !== "ADMIN") return;
@@ -74,6 +77,48 @@ export default function ReferralsPage() {
     }
   }
 
+  function getReferralLink() {
+    if (!dashboard) return "";
+    return `${window.location.origin}/r/${encodeURIComponent(dashboard.referralCode)}`;
+  }
+
+  async function copyReferralLink() {
+    if (!dashboard) return;
+
+    try {
+      await navigator.clipboard.writeText(getReferralLink());
+      setCopiedLink(true);
+      setError("");
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch (copyError) {
+      console.error("Erro ao copiar o link de referência:", copyError);
+      setError("Não foi possível copiar automaticamente. Copie o link manualmente.");
+    }
+  }
+
+  function shareReferralLink() {
+    const referralLink = getReferralLink();
+    if (!referralLink || !dashboard) return;
+
+    const message = [
+      "🌊 Conheça o AquaFlow para gerir a sua empresa de água.",
+      "",
+      `✅ ${dashboard.trialDurationDays} dias de teste grátis, a partir da criação da conta.`,
+      "✅ Gestão de clientes, contratos, contadores e leituras.",
+      "✅ Emissão e acompanhamento de facturas e pagamentos.",
+      "✅ Sem pagamento imediato durante o teste.",
+      "",
+      `Depois do teste, o plano custa ${dashboard.planPriceMzn} MT por ${dashboard.planDurationDays} dias. Pagamento por e-Mola (872366292) ou M-Pesa (845374723); envie o comprovativo para o WhatsApp 872366292.`,
+      "",
+      `A empresa que partilhou o convite pode receber ${dashboard.discountPerPaidCompanyPercentage}% de desconto por cada empresa indicada que confirme o primeiro plano normal, até ${dashboard.maxDiscountPercentage}%. Este desconto pertence a quem indicou; não é aplicado automaticamente à nova empresa.`,
+      "",
+      "Veja os benefícios e registe-se pelo link:",
+      referralLink,
+    ].join("\n");
+
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  }
+
   if (sessionPending) return <p className="p-8">A carregar...</p>;
   if (session?.user.role !== "ADMIN") {
     return <p className="p-8 text-red-700">Apenas o administrador da empresa pode consultar as referências.</p>;
@@ -96,7 +141,7 @@ export default function ReferralsPage() {
             <CardHeader>
               <CardTitle>O seu código de referência</CardTitle>
               <CardDescription>
-                Partilhe este código com empresas que ainda não se registaram.
+                Partilhe o link: a página explica o teste, as funcionalidades e as condições do plano.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center gap-3">
@@ -106,6 +151,13 @@ export default function ReferralsPage() {
               <Button type="button" variant="outline" onClick={copyReferralCode}>
                 {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
                 {copied ? "Copiado" : "Copiar código"}
+              </Button>
+              <Button type="button" onClick={shareReferralLink}>
+                <Share2 className="mr-2 h-4 w-4" />Partilhar benefícios no WhatsApp
+              </Button>
+              <Button type="button" variant="outline" onClick={copyReferralLink}>
+                {copiedLink ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+                {copiedLink ? "Link copiado" : "Copiar link"}
               </Button>
             </CardContent>
           </Card>

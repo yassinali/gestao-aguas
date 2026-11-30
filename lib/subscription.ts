@@ -45,7 +45,12 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
   };
 }
 
-export async function subscriptionWriteGuard(companyId: string | null | undefined) {
+export async function subscriptionWriteGuard(
+  companyId: string | null | undefined,
+  bypassSubscription = false,
+) {
+  if (bypassSubscription) return null;
+
   const status = await getSubscriptionStatus(companyId);
 
   if (status.active) return null;

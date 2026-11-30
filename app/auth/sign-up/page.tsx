@@ -54,7 +54,11 @@ export default function SignUpPage() {
         setError(result.error.message || "Não foi possível criar a conta.")
       } else {
         setSuccessMessage("Conta criada! Vamos configurar os dados da sua empresa...")
-        router.push("/onboarding")
+        const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
+        const onboardingUrl = referralCode
+          ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
+          : "/onboarding"
+        router.push(onboardingUrl)
       }
     } catch (err) {
       setError("Ocorreu um erro. Tente novamente.")

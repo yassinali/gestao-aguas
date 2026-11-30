@@ -3,19 +3,21 @@ import { prisma } from "@/lib/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import { NextResponse } from "next/server";
 import { subscriptionWriteGuard } from "@/lib/subscription";
+import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 
 export async function POST(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers });
 
-    if (
-      !session ||
-      (session.user.role !== "CASHIER" && session.user.role !== "ADMIN")
-    ) {
+    if (!session || !hasCompanyRoleAccess(session.user, ["CASHIER", "ADMIN"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const subscriptionError = await subscriptionWriteGuard(session.user.companyId);
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    const isSuperAdmin = isSuperAdminEmail(session.user.email);
+    const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin);
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
@@ -57,7 +59,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Meter not found" }, { status: 404 });
     }
 
-    if (meter.companyId !== session.user.companyId) {
+    if (meter.companyId !== companyId) {
       return NextResponse.json(
         { error: "Unauthorized meter access" },
         { status: 403 }
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
       data: {
         meterId,
         contractId: meter.contractId, 
-        companyId: session.user.companyId!,
+        companyId,
         reading: readingDecimal,
         previousReading: previousDecimal,
         consumption,
@@ -80,7 +82,7 @@ export async function POST(request: Request) {
 
     // Busca dados da empresa para calcular invoice
     const company = await prisma.company.findUnique({
-      where: { id: session.user.companyId! },
+      where: { id: companyId },
     });
 
     if (!company) {
@@ -97,7 +99,7 @@ export async function POST(request: Request) {
     // Cria a invoice diretamente
     const invoice = await prisma.invoice.create({
       data: {
-        companyId: session.user.companyId!,
+        companyId,
         contractId: meterReading.contractId,
         meterId,
         invoiceNumber: `INV-${Date.now()}`,
