@@ -6,6 +6,10 @@
       "schedule": "0 21 * * *"
     },
     {
+      "path": "/api/cron/cut-notices",
+      "schedule": "30 21 * * *"
+    },
+    {
       "path": "/api/cron/ticket-image-cleanup",
       "schedule": "0 22 * * *"
     }
