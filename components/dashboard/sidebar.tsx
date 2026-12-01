@@ -108,7 +108,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       </nav>
 
       <div className="p-4 border-t border-neutral-200">
-        <Button onClick={() => signOut()} variant="outline" className="w-full justify-start gap-2">
+        <Button onClick={() => signOut()} variant="outline" className="w-full justify-start gap-2 cursor-pointer">
           <LogOut className="w-5 h-5" />
           Terminar Sessão
         </Button>

@@ -635,7 +635,7 @@ export default function UsersPage() {
                               {isCurrentUser
                                 ? "Não pode bloquear a sua própria conta."
                                 : cannotBlockLastAdmin
-                                  ? "Não pode bloquear o último administrador activo."
+                                  ? "Não pode bloquear administrador activo."
                                   : user.isActive
                                     ? "Bloquear utilizador"
                                     : "Desbloquear utilizador"}
