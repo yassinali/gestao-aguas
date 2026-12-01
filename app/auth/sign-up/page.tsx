@@ -84,6 +84,7 @@ export default function SignUpPage() {
         const signInResult = await signIn.email({
           email: normalizeEmail(formData.email),
           password: formData.password,
+          rememberMe: true,
         })
         if (signInResult.error) {
           setOtpSent(false)

@@ -62,6 +62,7 @@ export default function SignInPage() {
       const result = await signIn.email({
         email,
         password,
+        rememberMe: true,
       })
 
       if (result.error) {
