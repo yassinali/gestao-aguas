@@ -87,6 +87,15 @@ export async function GET(request: Request) {
             },
           },
         },
+        _count: {
+          select: {
+            contracts: true,
+            cutNotices: true,
+            invoices: true,
+            payments: true,
+            readings: true,
+          },
+        },
       },
     });
 
@@ -95,7 +104,10 @@ export async function GET(request: Request) {
     console.log("Fetched clients:", clients);
 
     return NextResponse.json({
-      clients,
+      clients: clients.map(({ _count, ...client }) => ({
+        ...client,
+        hasLinkedRecords: Object.values(_count).some((count) => count > 0),
+      })),
       page,
       pageSize,
       total,

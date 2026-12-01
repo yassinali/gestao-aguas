@@ -54,13 +54,16 @@ export async function PUT(
         if (!existingUser) return { error: "User not found", status: 404 }
 
         const isEditingOwnAccount = existingUser.id === session.user.id
-        if (
-          isEditingOwnAccount &&
-          (email !== normalizeEmail(existingUser.email) ||
-            role !== existingUser.role)
-        ) {
+        if (email !== normalizeEmail(existingUser.email)) {
           return {
-            error: "Na sua própria conta, só pode alterar o nome. O e-mail e a função não podem ser alterados.",
+            error: "O endereço de e-mail do utilizador não pode ser alterado.",
+            status: 403,
+          }
+        }
+
+        if (isEditingOwnAccount && role !== existingUser.role) {
+          return {
+            error: "Na sua própria conta, só pode alterar o nome.",
             status: 403,
           }
         }
@@ -79,7 +82,7 @@ export async function PUT(
 
         const user = await transaction.user.update({
           where: { id: existingUser.id },
-          data: isEditingOwnAccount ? { name } : { name, email, role },
+          data: isEditingOwnAccount ? { name } : { name, role },
         })
         return { user }
       },

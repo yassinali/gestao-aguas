@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { Menu, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -47,7 +48,9 @@ export function Header({ user, userRole, isSuperAdmin = false }: HeaderProps) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem>Perfil</DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href="/dashboard/profile">Perfil</Link>
+          </DropdownMenuItem>
           <DropdownMenuItem>Definições</DropdownMenuItem>
           <DropdownMenuItem onClick={() => signOut()}>Terminar Sessão</DropdownMenuItem>
         </DropdownMenuContent>

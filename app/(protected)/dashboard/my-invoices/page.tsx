@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
 import { isSuperAdminEmail } from "@/lib/super-admin"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 interface Invoice {
   id: string
@@ -25,7 +26,7 @@ interface Invoice {
   status: string
   issuanceDate: string
   dueDate: string
-  remainingAmount?: number
+  remainingAmount: number
 }
 
 export default function MyInvoicesPage() {
@@ -94,6 +95,10 @@ export default function MyInvoicesPage() {
   }
 
   const handleDownloadInvoice = async (invoice: Invoice) => {
+    if (invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0) {
+      return
+    }
+
     const printWindow = window.open("", "_blank")
     if (!printWindow) {
       toast.error("Permita janelas pop-up para abrir a factura.")
@@ -272,19 +277,44 @@ export default function MyInvoicesPage() {
                         <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => openInvoiceDetails(invoice)}>
                           <Eye className="w-4 h-4" />
                         </Button>
-                        <Button
-                          size="sm"
-                          className="cursor-pointer"
-                          variant="outline"
-                          onClick={() => handleDownloadInvoice(invoice)}
-                          disabled={downloadingInvoiceId === invoice.id}
-                          aria-label={`Descarregar factura ${invoice.invoiceNumber}`}
-                          title="Descarregar factura"
-                        >
-                          {downloadingInvoiceId === invoice.id
-                            ? <Loader2 className="w-4 h-4 animate-spin" />
-                            : <Download className="w-4 h-4" />}
-                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              tabIndex={0}
+                              className={`inline-flex ${
+                                invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                                  ? "cursor-not-allowed"
+                                  : "cursor-pointer"
+                              }`}
+                            >
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleDownloadInvoice(invoice)}
+                                disabled={
+                                  downloadingInvoiceId === invoice.id ||
+                                  invoice.status === "PAID" ||
+                                  Number(invoice.remainingAmount) <= 0
+                                }
+                                aria-label={`Descarregar factura ${invoice.invoiceNumber}`}
+                                className={
+                                  invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                                    ? "cursor-not-allowed"
+                                    : "cursor-pointer"
+                                }
+                              >
+                                {downloadingInvoiceId === invoice.id
+                                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                                  : <Download className="w-4 h-4" />}
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                              ? "Esta factura já foi paga e não pode ser descarregada."
+                              : "Descarregar factura"}
+                          </TooltipContent>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   ))}

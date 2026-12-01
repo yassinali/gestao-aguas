@@ -205,7 +205,6 @@ export default function SignUpPage() {
                   required
                   disabled={isLoading}
                 />
-                <p className="text-xs text-neutral-medium">{PASSWORD_POLICY_MESSAGE}</p>
               </div>
 
               <div className="space-y-2">
@@ -234,6 +233,7 @@ export default function SignUpPage() {
                   required
                   disabled={isLoading}
                 />
+                <p className="text-xs text-neutral-medium">{PASSWORD_POLICY_MESSAGE}</p>
               </div>
 
               <div className="space-y-2">

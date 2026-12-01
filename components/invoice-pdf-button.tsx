@@ -4,19 +4,22 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 interface InvoicePDFButtonProps {
   invoiceId: string
   invoiceNumber: string
   consumption: number
   hasPayments: boolean
+  isPaid: boolean
 }
 
 export function InvoicePDFButton({
   invoiceId,
   invoiceNumber,
   consumption,
-  hasPayments
+  hasPayments,
+  isPaid,
 }: InvoicePDFButtonProps) {
 
   const [isLoadingFactura, setIsLoadingFactura] = useState(false)
@@ -26,6 +29,8 @@ export function InvoicePDFButton({
   // Handler para FACTURA
   // -----------------------------
   const handleDownloadInvoice = async () => {
+    if (isPaid) return
+
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast.error("Permita janelas pop-up para abrir a factura.");
@@ -281,21 +286,34 @@ export function InvoicePDFButton({
 
   return (
     <div className="flex gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={handleDownloadInvoice}
-        disabled={isLoadingFactura}
-        className="gap-2 bg-transparent cursor-pointer"
-        title="Descarregar factura como PDF"
-        aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
-      >
-        {isLoadingFactura
-          ? <Loader2 className="w-4 h-4 animate-spin" />
-          : <Download className="w-4 h-4" />
-        }
-        <span className="hidden sm:inline">Factura</span>
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            tabIndex={0}
+            className={`inline-flex ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleDownloadInvoice}
+              disabled={isLoadingFactura || isPaid}
+              className={`gap-2 bg-transparent ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
+              aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
+            >
+              {isLoadingFactura
+                ? <Loader2 className="w-4 h-4 animate-spin" />
+                : <Download className="w-4 h-4" />
+              }
+              <span className="hidden sm:inline">Factura</span>
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {isPaid
+            ? "Esta factura já foi paga e não pode ser descarregada."
+            : "Descarregar factura como PDF"}
+        </TooltipContent>
+      </Tooltip>
 
       {/* -------------------------------
          BOTÃO PDF RECIBO — Mostra SOMENTE se tem pagamentos

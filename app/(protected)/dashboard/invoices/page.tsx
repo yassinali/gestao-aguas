@@ -386,6 +386,7 @@ export default function InvoicesHistoryPage() {
                         <TableCell className="text-right">
                           <InvoicePDFButton
                             hasPayments={invoice.totalAmount > invoice.remainingAmount}
+                            isPaid={invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0}
                             invoiceId={invoice.id}
                             invoiceNumber={invoice.invoiceNumber}
                             consumption={invoice.consumption}

@@ -36,6 +36,7 @@ import {
   Eye,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import Link from "next/link";
 import { isValidEmail } from "@/lib/email";
 import {
@@ -60,6 +61,7 @@ interface Client {
   address: string;
   isActive: boolean;
   connectionDate: string;
+  hasLinkedRecords: boolean;
   contracts: {
     id: string;
     contractNumber: number;
@@ -269,7 +271,8 @@ export default function ClientsPage() {
         fetchClients(currentPage, searchQuery);
         toast("Cliente eliminado com sucesso");
       } else {
-        toast("Erro ao eliminar cliente");
+        const result = await response.json().catch(() => null);
+        toast(result?.error || "Erro ao eliminar cliente");
       }
     } catch (error) {
       console.error("Failed to delete client:", error);
@@ -522,14 +525,33 @@ export default function ClientsPage() {
                         >
                           <Edit className="w-4 h-4" />
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 bg-transparent cursor-pointer"
-                          onClick={() => handleDeleteClient(client.id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span
+                              tabIndex={0}
+                              className={`inline-flex ${
+                                client.hasLinkedRecords ? "cursor-not-allowed" : "cursor-pointer"
+                              }`}
+                            >
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className={`text-red-600 bg-transparent ${
+                                  client.hasLinkedRecords ? "cursor-not-allowed" : "cursor-pointer"
+                                }`}
+                                disabled={client.hasLinkedRecords}
+                                onClick={() => handleDeleteClient(client.id)}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {client.hasLinkedRecords
+                              ? "Este cliente tem contadores, leituras, facturas ou pagamentos associados e não pode ser eliminado."
+                              : "Eliminar cliente"}
+                          </TooltipContent>
+                        </Tooltip>
                       </div>
                     </div>
 

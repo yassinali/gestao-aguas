@@ -13,6 +13,7 @@ import {
   DUPLICATE_CLIENT_EMAIL_ERROR,
   isDuplicateClientEmailError,
 } from "@/lib/client-email";
+import { Prisma } from "@prisma/client";
 
 export async function PUT(
   request: NextRequest,
@@ -193,5 +194,76 @@ export async function GET(
       { error: "Failed to fetch client" },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const { id } = await context.params;
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) {
+      return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    }
+    const subscriptionError = await subscriptionWriteGuard(
+      companyId,
+      isSuperAdminEmail(session.user.email),
+    );
+    if (subscriptionError) return subscriptionError;
+
+    const result = await prisma.$transaction(
+      async (transaction) => {
+        const client = await transaction.client.findFirst({
+          where: { id, companyId },
+          select: {
+            id: true,
+            _count: {
+              select: {
+                contracts: true,
+                cutNotices: true,
+                invoices: true,
+                payments: true,
+                readings: true,
+              },
+            },
+          },
+        });
+        if (!client) return { error: "Cliente não encontrado nesta empresa.", status: 404 };
+        if (Object.values(client._count).some((count) => count > 0)) {
+          return {
+            error: "Este cliente tem informações associadas e não pode ser eliminado.",
+            status: 409,
+          };
+        }
+
+        await transaction.client.delete({ where: { id: client.id } });
+        return { success: true };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Erro ao eliminar cliente:", error);
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      return NextResponse.json(
+        { error: "Os registos associados ao cliente foram alterados. Tente novamente." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: "Não foi possível eliminar o cliente." }, { status: 500 });
   }
 }

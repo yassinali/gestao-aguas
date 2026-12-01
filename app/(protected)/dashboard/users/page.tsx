@@ -46,10 +46,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Edit, Trash2 } from "lucide-react";
+import { Plus, Edit, Trash2, Ban, CircleCheck } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface User {
   id: string;
@@ -57,6 +58,8 @@ interface User {
   email: string;
   role: "ADMIN" | "CASHIER" | "CLIENT";
   emailVerified: boolean;
+  isActive: boolean;
+  hasActivity: boolean;
   createdAt: string;
 }
 
@@ -69,6 +72,7 @@ export default function UsersPage() {
   const [isUpdating, setIsUpdating] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   // NOVO: modal de edição
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -134,7 +138,14 @@ export default function UsersPage() {
 
       if (response.ok) {
         const data = await response.json();
-        setUsers([data.user, ...users]);
+        setUsers([
+          {
+            ...data.user,
+            isActive: data.user.isActive ?? true,
+            hasActivity: false,
+          },
+          ...users,
+        ]);
         setFormData({
           name: "",
           email: "",
@@ -179,6 +190,32 @@ export default function UsersPage() {
       );
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (user: User) => {
+    setUpdatingStatusId(user.id);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: user.id, isActive: !user.isActive }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Falha ao alterar o estado");
+
+      setUsers((currentUsers) =>
+        currentUsers.map((currentUser) =>
+          currentUser.id === user.id
+            ? { ...currentUser, isActive: data.user.isActive }
+            : currentUser,
+        ),
+      );
+      toast(user.isActive ? "Utilizador bloqueado" : "Utilizador desbloqueado");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Falha ao alterar o estado");
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -241,7 +278,9 @@ export default function UsersPage() {
     }
   };
 
-  const adminCount = users.filter((user) => user.role === "ADMIN").length;
+  const activeAdminCount = users.filter(
+    (user) => user.role === "ADMIN" && user.isActive,
+  ).length;
   const isEditingOwnAccount = editingUser?.id === session?.user.id;
 
   return (
@@ -362,8 +401,8 @@ export default function UsersPage() {
               <DialogTitle>Editar Utilizador</DialogTitle>
               <DialogDescription>
                 {isEditingOwnAccount
-                  ? "Na sua conta, só pode alterar o nome. O e-mail e a função não podem ser alterados."
-                  : "Atualizar dados do utilizador"}
+                  ? "Na sua conta, só pode alterar o nome."
+                  : "O endereço de e-mail é permanente. Pode actualizar o nome e a função."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -383,7 +422,7 @@ export default function UsersPage() {
                   type="email"
                   required
                   value={editData.email}
-                  disabled={isEditingOwnAccount}
+                  disabled
                   onChange={(e) =>
                     setEditData({ ...editData, email: e.target.value })
                   }
@@ -508,9 +547,13 @@ export default function UsersPage() {
                   {users.map((user) => {
                     const isCurrentUser = user.id === session?.user.id;
                     const isLastAdmin =
-                      user.role === "ADMIN" && adminCount <= 1;
+                      user.role === "ADMIN" && activeAdminCount <= 1;
+                    const cannotBlockLastAdmin =
+                      user.isActive && user.role === "ADMIN" && activeAdminCount <= 1;
                     const deleteLabel = isCurrentUser
                       ? "Não pode eliminar a sua própria conta"
+                      : user.hasActivity
+                        ? "Este utilizador tem registos associados; só pode ser bloqueado."
                       : isLastAdmin
                         ? "A empresa deve manter pelo menos um administrador"
                         : `Eliminar utilizador ${user.name}`;
@@ -529,11 +572,14 @@ export default function UsersPage() {
                         <TableCell>
                           <Badge
                             variant={
-                              user.emailVerified ? "default" : "outline"
+                              user.isActive ? "default" : "destructive"
                             }
                           >
-                            {user.emailVerified ? "Verificado" : "Pendente"}
+                            {user.isActive ? "Activo" : "Bloqueado"}
                           </Badge>
+                          {!user.emailVerified && (
+                            <Badge variant="outline">E-mail pendente</Badge>
+                          )}
                         </TableCell>
                         <TableCell className="text-sm">
                           {new Date(user.createdAt).toLocaleDateString()}
@@ -547,17 +593,84 @@ export default function UsersPage() {
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-red-600 bg-transparent"
-                            disabled={isCurrentUser || isLastAdmin}
-                            title={deleteLabel}
-                            aria-label={deleteLabel}
-                            onClick={() => setUserToDelete(user)}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                tabIndex={0}
+                                className={`inline-flex ${
+                                  isCurrentUser || cannotBlockLastAdmin
+                                    ? "cursor-not-allowed"
+                                    : "cursor-pointer"
+                                }`}
+                              >
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className={
+                                    isCurrentUser || cannotBlockLastAdmin
+                                      ? "cursor-not-allowed"
+                                      : "cursor-pointer"
+                                  }
+                                  disabled={
+                                    isCurrentUser ||
+                                    cannotBlockLastAdmin ||
+                                    updatingStatusId === user.id
+                                  }
+                                  aria-label={
+                                    user.isActive
+                                      ? `Bloquear ${user.name}`
+                                      : `Desbloquear ${user.name}`
+                                  }
+                                  onClick={() => void handleToggleUserStatus(user)}
+                                >
+                                  {user.isActive ? (
+                                    <Ban className="w-4 h-4" />
+                                  ) : (
+                                    <CircleCheck className="w-4 h-4" />
+                                  )}
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {isCurrentUser
+                                ? "Não pode bloquear a sua própria conta."
+                                : cannotBlockLastAdmin
+                                  ? "Não pode bloquear o último administrador activo."
+                                  : user.isActive
+                                    ? "Bloquear utilizador"
+                                    : "Desbloquear utilizador"}
+                            </TooltipContent>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                tabIndex={0}
+                                className={`inline-flex ${
+                                  isCurrentUser || isLastAdmin || user.hasActivity
+                                    ? "cursor-not-allowed"
+                                    : "cursor-pointer"
+                                }`}
+                              >
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className={`text-red-600 bg-transparent ${
+                                    isCurrentUser || isLastAdmin || user.hasActivity
+                                      ? "cursor-not-allowed"
+                                      : "cursor-pointer"
+                                  }`}
+                                  disabled={
+                                    isCurrentUser || isLastAdmin || user.hasActivity
+                                  }
+                                  aria-label={deleteLabel}
+                                  onClick={() => setUserToDelete(user)}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>{deleteLabel}</TooltipContent>
+                          </Tooltip>
                         </TableCell>
                       </TableRow>
                     );

@@ -49,14 +49,12 @@ const otpLoginGuard: BetterAuthPlugin = {
           context.path === "/sign-up/email" ||
           context.path === "/reset-password" ||
           context.path === "/change-password" ||
+          context.path === "/change-email" ||
+          context.path === "/update-user" ||
           (context.path?.startsWith("/email-otp/") === true &&
             context.path !== "/email-otp/verify-email"),
         handler: createAuthMiddleware(async (context) => {
-          if (
-            context.path === "/sign-up/email" ||
-            context.path === "/reset-password" ||
-            context.path === "/change-password"
-          ) {
+          if (context.path === "/sign-up/email" || context.path === "/reset-password") {
             const password =
               context.path === "/sign-up/email"
                 ? context.body.password
@@ -67,6 +65,39 @@ const otpLoginGuard: BetterAuthPlugin = {
               })
             }
             return
+          }
+
+          if (context.path === "/change-password") {
+            const password = context.body.newPassword
+            if (typeof password !== "string" || !isStrongPassword(password)) {
+              throw new APIError("BAD_REQUEST", {
+                message: PASSWORD_POLICY_MESSAGE,
+              })
+            }
+
+            const userId = context.headers?.get("x-otp-password-change-user")
+            const authorized =
+              userId &&
+              (await consumeInternalTicket(
+                context.headers,
+                "x-otp-password-change-ticket",
+                `otp-password-change:${userId}`,
+              ))
+            if (!authorized) {
+              throw new APIError("FORBIDDEN", {
+                message: "Confirme o código OTP enviado para o seu e-mail antes de alterar a palavra-passe.",
+              })
+            }
+            return
+          }
+
+          if (
+            context.path === "/change-email" ||
+            (context.path === "/update-user" && context.body.email !== undefined)
+          ) {
+            throw new APIError("FORBIDDEN", {
+              message: "O endereço de e-mail da conta não pode ser alterado.",
+            })
           }
 
           if (context.path === "/email-otp/send-verification-otp") {
@@ -97,6 +128,18 @@ const otpLoginGuard: BetterAuthPlugin = {
             typeof context.body.email === "string"
               ? context.body.email.trim().toLowerCase()
               : ""
+          const user = email
+            ? await prisma.user.findUnique({
+                where: { email },
+                select: { id: true, isActive: true },
+              })
+            : null
+          if (!user?.isActive) {
+            throw new APIError("FORBIDDEN", {
+              message: "Esta conta está bloqueada. Contacte o administrador da empresa.",
+            })
+          }
+
           const ticket = readOtpLoginTicket(context.headers)
           if (!email || !ticket) {
             throw new APIError("FORBIDDEN", {
@@ -178,6 +221,11 @@ export const auth = betterAuth({
       role: {
         type: "string",
         defaultValue: "CLIENT",
+      },
+      isActive: {
+        type: "boolean",
+        defaultValue: true,
+        input: false,
       },
       companyId: {
         type: "string",

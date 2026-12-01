@@ -40,6 +40,7 @@ import { Plus, AlertCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface Invoice {
   id: string;
@@ -209,10 +210,29 @@ export default function PaymentsPage() {
         {/* Dialogo de registo */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
-            <Button className="gap-2" disabled={invoices.length === 0}>
-              <Plus className="w-4 h-4" />
-              Registar Pagamento
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={0}
+                  className={invoices.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}
+                >
+                  <DialogTrigger asChild>
+                    <Button
+                      className={`gap-2 ${invoices.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}`}
+                      disabled={invoices.length === 0}
+                    >
+                      <Plus className="w-4 h-4" />
+                      Registar Pagamento
+                    </Button>
+                  </DialogTrigger>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {invoices.length === 0
+                  ? "Não existem facturas pendentes para pagar."
+                  : "Registar pagamento"}
+              </TooltipContent>
+            </Tooltip>
           </DialogTrigger>
 
           <DialogContent className="max-w-md">

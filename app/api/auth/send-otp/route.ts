@@ -51,7 +51,7 @@ export async function POST(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { email },
-      select: { id: true },
+      select: { id: true, isActive: true },
     })
     const account = user
       ? await prisma.account.findFirst({
@@ -68,6 +68,12 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "E-mail ou palavra-passe incorrectos." },
         { status: 401 },
+      )
+    }
+    if (!user.isActive) {
+      return NextResponse.json(
+        { error: "Esta conta está bloqueada. Contacte o administrador da empresa." },
+        { status: 403 },
       )
     }
 

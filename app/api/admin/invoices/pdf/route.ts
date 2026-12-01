@@ -73,6 +73,7 @@ export async function GET(request: Request) {
         estimatedForPeriod: true,
         issuanceDate: true,
         dueDate: true,
+        status: true,
         meter: {
           select: {
             meterNumber: true,
@@ -148,6 +149,12 @@ export async function GET(request: Request) {
     const totalDue = totalAmount + lateFeeAmount;
     const totalPaid = payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
     const remainingAmount = Math.max(0, totalDue - totalPaid);
+    if (invoice.status === "PAID" || remainingAmount <= 0) {
+      return NextResponse.json(
+        { error: "Esta factura já foi paga e não pode ser descarregada." },
+        { status: 409 },
+      );
+    }
     const waterAmount = Math.max(0, totalAmount - baseCharge);
     const billedUnits =
       unitPrice > 0 ? waterAmount / unitPrice : consumption;

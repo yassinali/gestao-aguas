@@ -31,14 +31,32 @@ export async function GET(request: Request) {
         role: true,
         image: true,
         emailVerified: true,
+        isActive: true,
         createdAt: true,
+        _count: {
+          select: {
+            clients: true,
+            invoices: true,
+            payments: true,
+            meterReadings: true,
+            metersReplaced: true,
+            supportTickets: true,
+            ticketMessages: true,
+            logs: true,
+          },
+        },
       },
       orderBy: {
         createdAt: "desc",
       },
     });
 
-    return NextResponse.json({ users });
+    return NextResponse.json({
+      users: users.map(({ _count, ...user }) => ({
+        ...user,
+        hasActivity: Object.values(_count).some((count) => count > 0),
+      })),
+    });
   } catch (error) {
     console.error("[v0] Error fetching users:", error);
     return NextResponse.json(
@@ -114,6 +132,77 @@ export async function POST(request: Request) {
   }
 }
 
+export async function PATCH(request: Request) {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"])) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) {
+      return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    }
+
+    const body = await request.json();
+    if (typeof body?.id !== "string" || typeof body?.isActive !== "boolean") {
+      return NextResponse.json({ error: "Utilizador ou estado inválido." }, { status: 400 });
+    }
+    if (body.id === session.user.id && !body.isActive) {
+      return NextResponse.json({ error: "Não pode bloquear a sua própria conta." }, { status: 400 });
+    }
+
+    const result = await prisma.$transaction(
+      async (transaction) => {
+        const target = await transaction.user.findFirst({
+          where: { id: body.id, companyId },
+          select: { id: true, role: true, isActive: true },
+        });
+        if (!target) return { error: "Utilizador não encontrado nesta empresa.", status: 404 };
+
+        if (target.role === "ADMIN" && target.isActive && !body.isActive) {
+          const activeAdminCount = await transaction.user.count({
+            where: { companyId, role: "ADMIN", isActive: true },
+          });
+          if (activeAdminCount <= 1) {
+            return {
+              error: "Não é possível bloquear o último administrador activo da empresa.",
+              status: 409,
+            };
+          }
+        }
+
+        const user = await transaction.user.update({
+          where: { id: target.id },
+          data: { isActive: body.isActive },
+        });
+        if (!body.isActive) {
+          await transaction.session.deleteMany({ where: { userId: target.id } });
+        }
+        return { user };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    return NextResponse.json({ user: result.user });
+  } catch (error) {
+    console.error("Erro ao alterar o estado do utilizador:", error);
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      return NextResponse.json(
+        { error: "A lista de administradores foi alterada. Tente novamente." },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: "Não foi possível alterar o estado do utilizador." }, { status: 500 });
+  }
+}
+
 export async function DELETE(request: Request) {
   try {
     const session = await auth.api.getSession({
@@ -151,22 +240,27 @@ export async function DELETE(request: Request) {
     });
     if (!targetUser) return NextResponse.json({ error: "Utilizador não encontrado nesta empresa." }, { status: 404 });
 
-    const userHasRelation = await prisma.log.count({
-      where: { userId: userId },
-    })
-
-    if (userHasRelation > 0) {
-      return NextResponse.json(
-        { error: "Cannot delete user with existing relations" },
-        { status: 400 }
-      );
-    }
-
     const deletion = await prisma.$transaction(
       async (transaction) => {
         const currentTarget = await transaction.user.findFirst({
           where: { id: targetUser.id, companyId },
-          select: { id: true, role: true },
+          select: {
+            id: true,
+            role: true,
+            isActive: true,
+            _count: {
+              select: {
+                clients: true,
+                invoices: true,
+                payments: true,
+                meterReadings: true,
+                metersReplaced: true,
+                supportTickets: true,
+                ticketMessages: true,
+                logs: true,
+              },
+            },
+          },
         });
         if (!currentTarget) {
           return {
@@ -175,9 +269,16 @@ export async function DELETE(request: Request) {
           };
         }
 
+        if (Object.values(currentTarget._count).some((count) => count > 0)) {
+          return {
+            error: "Este utilizador tem registos associados. Em vez de eliminar, bloqueie a conta.",
+            status: 409,
+          };
+        }
+
         if (currentTarget.role === "ADMIN") {
           const adminCount = await transaction.user.count({
-            where: { companyId, role: "ADMIN" },
+            where: { companyId, role: "ADMIN", isActive: true },
           });
           if (adminCount <= 1) {
             return {

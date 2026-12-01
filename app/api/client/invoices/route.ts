@@ -38,6 +38,9 @@ export async function GET(request: Request) {
         status: true,
         issuanceDate: true,
         dueDate: true,
+        payments: {
+          select: { amount: true },
+        },
       },
       orderBy: {
         issuanceDate: "desc",
@@ -45,10 +48,15 @@ export async function GET(request: Request) {
     })
 
     return NextResponse.json({
-      invoices: invoices.map((invoice) => ({
-        ...invoice,
-        totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
-      })),
+      invoices: invoices.map(({ payments, ...invoice }) => {
+        const totalAmount = invoice.totalAmount.plus(invoice.lateFeeAmount)
+        const totalPaid = payments.reduce((sum, payment) => sum + Number(payment.amount), 0)
+        return {
+          ...invoice,
+          totalAmount,
+          remainingAmount: Math.max(0, Number(totalAmount) - totalPaid),
+        }
+      }),
     })
   } catch (error) {
     console.error("Error fetching invoices:", error)
