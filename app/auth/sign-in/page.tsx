@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -20,13 +20,38 @@ export default function SignInPage() {
   const [otp, setOtp] = useState("")
   const [otpSent, setOtpSent] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [loginOtpRequired, setLoginOtpRequired] = useState(true)
+  const [otpSettingsLoaded, setOtpSettingsLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/auth/otp-settings", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || "Não foi possível carregar as opções de autenticação.")
+        if (active) {
+          setLoginOtpRequired(data.loginOtpRequired)
+          setOtpSettingsLoaded(true)
+        }
+      })
+      .catch((settingsError: Error) => {
+        if (active) setError(settingsError.message)
+      })
+
+    const registeredEmail = new URLSearchParams(window.location.search).get("email")
+    if (registeredEmail) setEmail(registeredEmail)
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const requestOtp = async () => {
     const response = await fetch("/api/auth/send-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, purpose: "login" }),
     })
     const data = await response.json().catch(() => null)
     if (!response.ok) {
@@ -44,19 +69,21 @@ export default function SignInPage() {
     setError(null)
 
     try {
-      if (!otpSent) {
+      if (loginOtpRequired && !otpSent) {
         await requestOtp()
         return
       }
 
-      const verificationResponse = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp }),
-      })
-      const verificationData = await verificationResponse.json().catch(() => null)
-      if (!verificationResponse.ok) {
-        throw new Error(verificationData?.error || "Código OTP inválido ou expirado.")
+      if (loginOtpRequired) {
+        const verificationResponse = await fetch("/api/auth/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, otp, purpose: "login" }),
+        })
+        const verificationData = await verificationResponse.json().catch(() => null)
+        if (!verificationResponse.ok) {
+          throw new Error(verificationData?.error || "Código OTP inválido ou expirado.")
+        }
       }
 
       const result = await signIn.email({
@@ -168,10 +195,11 @@ export default function SignInPage() {
             </div>
           )}
 
-          <Button type="submit" className="w-full cursor-pointer" disabled={isLoading}>
+          <Button type="submit" className="w-full cursor-pointer" disabled={isLoading || !otpSettingsLoaded}>
             {isLoading
               ? otpSent ? "A confirmar código..." : "A verificar palavra-passe..."
-              : otpSent ? "Confirmar código e iniciar sessão" : "Continuar"}
+              : !otpSettingsLoaded ? "A carregar..."
+                : otpSent ? "Confirmar código e iniciar sessão" : "Continuar"}
           </Button>
         </form>
         <div className="mt-6 text-center text-sm">

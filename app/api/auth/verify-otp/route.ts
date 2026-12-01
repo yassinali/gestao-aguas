@@ -3,17 +3,20 @@ import { NextResponse } from "next/server"
 import { APIError } from "better-auth/api"
 import { auth } from "@/lib/auth"
 import { hashOtpLoginTicket, OTP_LOGIN_COOKIE } from "@/lib/auth-otp"
+import { getAuthOtpSettings } from "@/lib/auth-otp-settings"
 import { normalizeEmail, isValidEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 
 export async function POST(request: Request) {
   let email: string
   let otp: string
+  let purpose: "login" | "registration"
 
   try {
     const body = await request.json()
     email = normalizeEmail(body?.email)
     otp = typeof body?.otp === "string" ? body.otp.trim() : ""
+    purpose = body?.purpose
   } catch {
     return NextResponse.json(
       { error: "E-mail e código OTP são obrigatórios." },
@@ -21,11 +24,38 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
+  if (
+    !isValidEmail(email) ||
+    !/^\d{6}$/.test(otp) ||
+    (purpose !== "login" && purpose !== "registration")
+  ) {
     return NextResponse.json(
       { error: "E-mail ou código OTP inválidos." },
       { status: 400 },
     )
+  }
+
+  try {
+    const settings = await getAuthOtpSettings()
+    if (
+      (purpose === "login" && !settings.loginOtpRequired) ||
+      (purpose === "registration" && !settings.registrationOtpRequired)
+    ) {
+      return NextResponse.json(
+        { error: "A confirmação OTP está desactivada para esta operação." },
+        { status: 403 },
+      )
+    }
+  } catch (error) {
+    console.error("Falha ao carregar as configurações OTP:", error)
+    return NextResponse.json(
+      { error: "Não foi possível confirmar o código OTP." },
+      { status: 500 },
+    )
+  }
+
+  if (purpose === "registration") {
+    return NextResponse.json({ ok: true })
   }
 
   try {

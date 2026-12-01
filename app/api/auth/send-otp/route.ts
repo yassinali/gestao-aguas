@@ -3,6 +3,7 @@ import { verifyPassword } from "better-auth/crypto"
 import { NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { hashOtpLoginTicket } from "@/lib/auth-otp"
+import { getAuthOtpSettings } from "@/lib/auth-otp-settings"
 import { normalizeEmail, isValidEmail } from "@/lib/email"
 import { prisma } from "@/lib/prisma"
 
@@ -11,6 +12,19 @@ export async function POST(request: Request) {
     const body = await request.json()
     const email = normalizeEmail(body?.email)
     const password = body?.password
+    const purpose = body?.purpose
+
+    if (purpose !== "login" && purpose !== "registration") {
+      return NextResponse.json({ error: "Finalidade OTP inválida." }, { status: 400 })
+    }
+
+    const settings = await getAuthOtpSettings()
+    if (
+      (purpose === "login" && !settings.loginOtpRequired) ||
+      (purpose === "registration" && !settings.registrationOtpRequired)
+    ) {
+      return NextResponse.json({ error: "A confirmação OTP está desactivada para esta operação." }, { status: 403 })
+    }
 
     if (!isValidEmail(email) || typeof password !== "string" || !password) {
       return NextResponse.json(

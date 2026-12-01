@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import { sendOtpEmail, sendPasswordResetEmail } from "@/lib/mail"
 import { hashOtpLoginTicket, OTP_LOGIN_COOKIE } from "@/lib/auth-otp"
+import { getAuthOtpSettings } from "@/lib/auth-otp-settings"
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy"
 
 function readOtpLoginTicket(headers: Headers | undefined) {
@@ -140,6 +141,9 @@ const otpLoginGuard: BetterAuthPlugin = {
             })
           }
 
+          const settings = await getAuthOtpSettings()
+          if (!settings.loginOtpRequired) return
+
           const ticket = readOtpLoginTicket(context.headers)
           if (!email || !ticket) {
             throw new APIError("FORBIDDEN", {
@@ -169,6 +173,20 @@ const otpLoginGuard: BetterAuthPlugin = {
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {} as any),
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => {
+          const settings = await getAuthOtpSettings()
+          return {
+            data: settings.registrationOtpRequired
+              ? user
+              : { ...user, emailVerified: true },
+          }
+        },
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     autoSignIn: false,

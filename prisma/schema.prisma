@@ -481,6 +481,14 @@ model Verification {
   @@map("verification")
 }
 
+model AuthOtpSettings {
+  id                     String  @id @default("global")
+  loginOtpRequired       Boolean @default(true)
+  registrationOtpRequired Boolean @default(true)
+
+  @@map("auth_otp_settings")
+}
+
 enum SupportTicketStatus {
   OPEN
   CLOSED

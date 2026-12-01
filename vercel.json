@@ -3,15 +3,15 @@
   "crons": [
     {
       "path": "/api/cron/billing",
-      "schedule": "0 21 * * *"
+      "schedule": "0 23 * * *"
     },
     {
       "path": "/api/cron/cut-notices",
-      "schedule": "30 21 * * *"
+      "schedule": "30 23 * * *"
     },
     {
       "path": "/api/cron/ticket-image-cleanup",
-      "schedule": "0 22 * * *"
+      "schedule": "0 23 * * *"
     }
   ],
   "builds": [

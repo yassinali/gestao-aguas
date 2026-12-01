@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -28,6 +28,27 @@ export default function SignUpPage() {
   const [otpStage, setOtpStage] = useState(false)
   const [otpSent, setOtpSent] = useState(false)
   const [otp, setOtp] = useState("")
+  const [otpSettings, setOtpSettings] = useState<{
+    loginOtpRequired: boolean
+    registrationOtpRequired: boolean
+  } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/auth/otp-settings", { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || "Não foi possível carregar as opções de autenticação.")
+        if (active) setOtpSettings(data)
+      })
+      .catch((settingsError: Error) => {
+        if (active) setError(settingsError.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
@@ -43,6 +64,7 @@ export default function SignUpPage() {
       body: JSON.stringify({
         email: normalizeEmail(formData.email),
         password: formData.password,
+        purpose: "registration",
       }),
     })
     const data = await response.json().catch(() => null)
@@ -62,6 +84,19 @@ export default function SignUpPage() {
     setError(null)
 
     try {
+      if (!otpSettings) {
+        throw new Error("Não foi possível carregar as opções de autenticação.")
+      }
+      const email = normalizeEmail(formData.email)
+      const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
+      const onboardingUrl = referralCode
+        ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
+        : "/onboarding"
+      const signInUrl = `/auth/sign-in?${new URLSearchParams({
+        email,
+        callbackURL: onboardingUrl,
+      }).toString()}`
+
       if (otpStage) {
         if (!otpSent) {
           await requestOtp()
@@ -74,11 +109,17 @@ export default function SignUpPage() {
           body: JSON.stringify({
             email: normalizeEmail(formData.email),
             otp,
+            purpose: "registration",
           }),
         })
         const verificationData = await verificationResponse.json().catch(() => null)
         if (!verificationResponse.ok) {
           throw new Error(verificationData?.error || "Código OTP inválido ou expirado.")
+        }
+
+        if (otpSettings?.loginOtpRequired) {
+          router.push(signInUrl)
+          return
         }
 
         const signInResult = await signIn.email({
@@ -91,10 +132,6 @@ export default function SignUpPage() {
           throw new Error(signInResult.error.message || "Não foi possível iniciar sessão.")
         }
 
-        const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
-        const onboardingUrl = referralCode
-          ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
-          : "/onboarding"
         router.push(onboardingUrl)
         return
       }
@@ -119,8 +156,24 @@ export default function SignUpPage() {
         throw new Error(result.error.message || "Não foi possível criar a conta.")
       }
 
-      setOtpStage(true)
-      await requestOtp()
+      if (otpSettings.registrationOtpRequired) {
+        setOtpStage(true)
+        await requestOtp()
+      } else if (otpSettings.loginOtpRequired) {
+        router.push(signInUrl)
+      } else {
+        const signInResult = await signIn.email({
+          email,
+          password: formData.password,
+          rememberMe: true,
+        })
+        if (signInResult.error) {
+          router.push(signInUrl)
+          return
+        }
+
+        router.push(onboardingUrl)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ocorreu um erro. Tente novamente.")
       console.error(err)
@@ -250,7 +303,7 @@ export default function SignUpPage() {
                 />
               </div>
 
-              <Button type="submit" className="w-full" disabled={isLoading}>
+              <Button type="submit" className="w-full" disabled={isLoading || !otpSettings}>
                 {isLoading ? "A criar conta..." : "Registar"}
               </Button>
             </>
