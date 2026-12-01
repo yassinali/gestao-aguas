@@ -389,8 +389,6 @@ export default function InvoicesHistoryPage() {
                             invoiceId={invoice.id}
                             invoiceNumber={invoice.invoiceNumber}
                             consumption={invoice.consumption}
-                            status={invoice.status}
-                            remainingAmount={invoice.remainingAmount}
                           />
                         </TableCell>
                       </TableRow>

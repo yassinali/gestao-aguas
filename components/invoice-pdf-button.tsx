@@ -9,17 +9,13 @@ interface InvoicePDFButtonProps {
   invoiceId: string
   invoiceNumber: string
   consumption: number
-  status: string
-  remainingAmount: number
-  hasPayments: boolean // <- NOVO: API deve retornar se a factura tem pagamentos
+  hasPayments: boolean
 }
 
 export function InvoicePDFButton({
   invoiceId,
   invoiceNumber,
   consumption,
-  status,
-  remainingAmount,
   hasPayments
 }: InvoicePDFButtonProps) {
 
@@ -285,25 +281,21 @@ export function InvoicePDFButton({
 
   return (
     <div className="flex gap-2">
-      {/* -------------------------------
-         BOTÃO PDF FACTURA — mostra somente se não estiver paga 
-      --------------------------------*/}
-      {status !== "PAID" && remainingAmount > 0 && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleDownloadInvoice}
-          disabled={isLoadingFactura}
-          className="gap-2 bg-transparent cursor-pointer"
-          title="Descarregar factura como PDF"
-        >
-          {isLoadingFactura
-            ? <Loader2 className="w-4 h-4 animate-spin" />
-            : <Download className="w-4 h-4" />
-          }
-          <span className="hidden sm:inline">Factura</span>
-        </Button>
-      )}
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={handleDownloadInvoice}
+        disabled={isLoadingFactura}
+        className="gap-2 bg-transparent cursor-pointer"
+        title="Descarregar factura como PDF"
+        aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
+      >
+        {isLoadingFactura
+          ? <Loader2 className="w-4 h-4 animate-spin" />
+          : <Download className="w-4 h-4" />
+        }
+        <span className="hidden sm:inline">Factura</span>
+      </Button>
 
       {/* -------------------------------
          BOTÃO PDF RECIBO — Mostra SOMENTE se tem pagamentos
