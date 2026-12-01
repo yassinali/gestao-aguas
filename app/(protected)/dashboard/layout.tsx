@@ -61,6 +61,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   const isSuperAdmin = isSuperAdminEmail(session.user.email);
+  const isUserTicketArea =
+    pathname === "/dashboard/tickets" || pathname.startsWith("/dashboard/tickets/");
+  const isSuperAdminTicketArea =
+    pathname === "/dashboard/ticket-management" ||
+    pathname.startsWith("/dashboard/ticket-management/");
+  if (isSuperAdmin && isUserTicketArea) {
+    redirect(
+      pathname === "/dashboard/tickets/new"
+        ? "/dashboard/ticket-management"
+        : pathname.replace("/dashboard/tickets", "/dashboard/ticket-management"),
+    );
+  }
+  if (!isSuperAdmin && isSuperAdminTicketArea) {
+    redirect(pathname.replace("/dashboard/ticket-management", "/dashboard/tickets"));
+  }
   if (pathname.startsWith("/dashboard/marketing") && !isSuperAdmin) {
     redirect("/dashboard");
   }

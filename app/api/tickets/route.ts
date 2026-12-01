@@ -53,6 +53,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return NextResponse.json({ error: "Inicie sessão." }, { status: 401 });
+  if (isSuperAdminEmail(session.user.email)) {
+    return NextResponse.json(
+      { error: "O super admin pode gerir e responder aos tickets, mas não criar tickets." },
+      { status: 403 },
+    );
+  }
 
   try {
     const body = await request.json();

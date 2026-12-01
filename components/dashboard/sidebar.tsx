@@ -60,8 +60,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
         { href: "/dashboard/marketing", label: "Email marketing", icon: Mail },
         { href: "/dashboard/auth-settings", label: "Segurança e OTP", icon: ShieldCheck },
-        { href: "/dashboard/tickets", label: "Gestão de tickets", icon: LifeBuoy },
-        { href: "/dashboard/tickets/new", label: "Suporte", icon: LifeBuoy },
+        { href: "/dashboard/ticket-management", label: "Gestão de tickets", icon: LifeBuoy },
         ...adminItems
           .filter((item) => item.href !== "/dashboard/tickets")
           .map((item) => {
