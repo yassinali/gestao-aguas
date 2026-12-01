@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Eye, Download, AlertCircle, CheckCircle } from "lucide-react"
+import { Eye, Download, AlertCircle, CheckCircle, Loader2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
@@ -36,6 +36,7 @@ export default function MyInvoicesPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [statusFilter, setStatusFilter] = useState("ALL")
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null)
 
   useEffect(() => {
     const fetchInvoices = async () => {
@@ -90,6 +91,36 @@ export default function MyInvoicesPage() {
   const openInvoiceDetails = (invoice: Invoice) => {
     setSelectedInvoice(invoice)
     setIsDialogOpen(true)
+  }
+
+  const handleDownloadInvoice = async (invoice: Invoice) => {
+    const printWindow = window.open("", "_blank")
+    if (!printWindow) {
+      toast.error("Permita janelas pop-up para abrir a factura.")
+      return
+    }
+
+    setDownloadingInvoiceId(invoice.id)
+    try {
+      const response = await fetch(
+        `/api/admin/invoices/pdf?invoiceId=${encodeURIComponent(invoice.id)}`,
+      )
+      if (!response.ok) {
+        const result = await response.json().catch(() => null)
+        throw new Error(result?.error || "Erro ao gerar factura")
+      }
+
+      printWindow.document.write(await response.text())
+      printWindow.document.close()
+      printWindow.focus()
+      printWindow.print()
+    } catch (error) {
+      console.error("Erro ao gerar factura:", error)
+      printWindow.close()
+      toast.error(error instanceof Error ? error.message : "Erro ao gerar factura")
+    } finally {
+      setDownloadingInvoiceId(null)
+    }
   }
 
   const getInvoiceCalculations = (invoice: Invoice) => {
@@ -241,8 +272,18 @@ export default function MyInvoicesPage() {
                         <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => openInvoiceDetails(invoice)}>
                           <Eye className="w-4 h-4" />
                         </Button>
-                        <Button size="sm" className="cursor-pointer" variant="outline">
-                          <Download className="w-4 h-4" />
+                        <Button
+                          size="sm"
+                          className="cursor-pointer"
+                          variant="outline"
+                          onClick={() => handleDownloadInvoice(invoice)}
+                          disabled={downloadingInvoiceId === invoice.id}
+                          aria-label={`Descarregar factura ${invoice.invoiceNumber}`}
+                          title="Descarregar factura"
+                        >
+                          {downloadingInvoiceId === invoice.id
+                            ? <Loader2 className="w-4 h-4 animate-spin" />
+                            : <Download className="w-4 h-4" />}
                         </Button>
                       </TableCell>
                     </TableRow>
