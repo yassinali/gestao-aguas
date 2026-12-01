@@ -57,11 +57,6 @@ export function TicketListPage({ isSuperAdminArea }: { isSuperAdminArea: boolean
               : "Envie um pedido e acompanhe as respostas da equipa de suporte."}
           </p>
         </div>
-        {!isSuperAdminArea && isSuperAdmin && (
-          <p className="w-full rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
-            Área de teste do suporte: os pedidos criados aqui ficam associados à conta super admin.
-          </p>
-        )}
         {!isSuperAdminArea && (
           <Button asChild>
             <Link href="/dashboard/tickets/new"><Plus className="mr-2 h-4 w-4" />Contactar o suporte</Link>
