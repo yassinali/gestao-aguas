@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Droplet } from "lucide-react"
-import { signUp } from "@/lib/auth-client"
+import { signIn, signUp } from "@/lib/auth-client"
 import { isValidEmail, normalizeEmail } from "@/lib/email"
+import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy"
 
 export default function SignUpPage() {
   const router = useRouter()
@@ -24,6 +25,9 @@ export default function SignUpPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [otpStage, setOtpStage] = useState(false)
+  const [otpSent, setOtpSent] = useState(false)
+  const [otp, setOtp] = useState("")
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
@@ -32,24 +36,78 @@ export default function SignUpPage() {
     })
   }
 
+  const requestOtp = async () => {
+    const response = await fetch("/api/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: normalizeEmail(formData.email),
+        password: formData.password,
+      }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      throw new Error(data?.error || "Não foi possível enviar o código OTP.")
+    }
+
+    setOtpSent(true)
+    setOtp("")
+    setError(null)
+    setSuccessMessage("Código enviado. Confirme o seu e-mail para continuar.")
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
     setError(null)
-    setSuccessMessage(null)
-
-    if (formData.password !== formData.confirmPassword) {
-      setError("As palavras-passe não coincidem.")
-      setIsLoading(false)
-      return
-    }
-    if (!isValidEmail(formData.email)) {
-      setError("Introduza um endereço de e-mail válido.")
-      setIsLoading(false)
-      return
-    }
 
     try {
+      if (otpStage) {
+        if (!otpSent) {
+          await requestOtp()
+          return
+        }
+
+        const verificationResponse = await fetch("/api/auth/verify-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizeEmail(formData.email),
+            otp,
+          }),
+        })
+        const verificationData = await verificationResponse.json().catch(() => null)
+        if (!verificationResponse.ok) {
+          throw new Error(verificationData?.error || "Código OTP inválido ou expirado.")
+        }
+
+        const signInResult = await signIn.email({
+          email: normalizeEmail(formData.email),
+          password: formData.password,
+        })
+        if (signInResult.error) {
+          setOtpSent(false)
+          throw new Error(signInResult.error.message || "Não foi possível iniciar sessão.")
+        }
+
+        const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
+        const onboardingUrl = referralCode
+          ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
+          : "/onboarding"
+        router.push(onboardingUrl)
+        return
+      }
+
+      if (formData.password !== formData.confirmPassword) {
+        throw new Error("As palavras-passe não coincidem.")
+      }
+      if (!isStrongPassword(formData.password)) {
+        throw new Error(PASSWORD_POLICY_MESSAGE)
+      }
+      if (!isValidEmail(formData.email)) {
+        throw new Error("Introduza um endereço de e-mail válido.")
+      }
+
       const result = await signUp.email({
         email: normalizeEmail(formData.email),
         password: formData.password,
@@ -57,17 +115,13 @@ export default function SignUpPage() {
       })
 
       if (result.error) {
-        setError(result.error.message || "Não foi possível criar a conta.")
-      } else {
-        setSuccessMessage("Conta criada! Vamos configurar os dados da sua empresa...")
-        const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
-        const onboardingUrl = referralCode
-          ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
-          : "/onboarding"
-        router.push(onboardingUrl)
+        throw new Error(result.error.message || "Não foi possível criar a conta.")
       }
+
+      setOtpStage(true)
+      await requestOtp()
     } catch (err) {
-      setError("Ocorreu um erro. Tente novamente.")
+      setError(err instanceof Error ? err.message : "Ocorreu um erro. Tente novamente.")
       console.error(err)
     } finally {
       setIsLoading(false)
@@ -88,64 +142,118 @@ export default function SignUpPage() {
           {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</div>}
           {successMessage && <div className="p-3 rounded-lg bg-green-50 text-green-700 text-sm">{successMessage}</div>}
 
-          <div className="space-y-2">
-            <Label htmlFor="name">Nome completo</Label>
-            <Input
-              id="name"
-              name="name"
-              placeholder="O seu nome"
-              value={formData.name}
-              onChange={handleChange}
-              required
-              disabled={isLoading}
-            />
-          </div>
+          {otpStage ? (
+            <>
+              <p className="text-sm text-neutral-medium">
+                Introduza o código de 6 dígitos enviado para {normalizeEmail(formData.email)}.
+              </p>
+              {otpSent && (
+                <div className="space-y-2">
+                  <Label htmlFor="otp">Código OTP</Label>
+                  <Input
+                    id="otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    value={otp}
+                    onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
+                    required
+                    disabled={isLoading}
+                  />
+                </div>
+              )}
+              <Button type="submit" className="w-full" disabled={isLoading}>
+                {isLoading
+                  ? otpSent ? "A confirmar código..." : "A enviar código..."
+                  : otpSent ? "Confirmar código e continuar" : "Enviar código"}
+              </Button>
+              {otpSent && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={async () => {
+                    setIsLoading(true)
+                    setError(null)
+                    try {
+                      await requestOtp()
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Não foi possível enviar o código OTP.")
+                    } finally {
+                      setIsLoading(false)
+                    }
+                  }}
+                  disabled={isLoading}
+                >
+                  Enviar novo código
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="name">Nome completo</Label>
+                <Input
+                  id="name"
+                  name="name"
+                  placeholder="O seu nome"
+                  value={formData.name}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoading}
+                />
+                <p className="text-xs text-neutral-medium">{PASSWORD_POLICY_MESSAGE}</p>
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="email">E-mail</Label>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              placeholder="seu@email.com"
-              value={formData.email}
-              onChange={handleChange}
-              required
-              disabled={isLoading}
-            />
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="email">E-mail</Label>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  placeholder="seu@email.com"
+                  value={formData.email}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoading}
+                />
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="password">Palavra-passe</Label>
-            <Input
-              id="password"
-              name="password"
-              type="password"
-              placeholder="••••••••"
-              value={formData.password}
-              onChange={handleChange}
-              required
-              disabled={isLoading}
-            />
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Palavra-passe</Label>
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  placeholder="••••••••"
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoading}
+                />
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="confirmPassword">Confirmar palavra-passe</Label>
-            <Input
-              id="confirmPassword"
-              name="confirmPassword"
-              type="password"
-              placeholder="••••••••"
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              required
-              disabled={isLoading}
-            />
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword">Confirmar palavra-passe</Label>
+                <Input
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  type="password"
+                  placeholder="••••••••"
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  required
+                  disabled={isLoading}
+                />
+              </div>
 
-          <Button type="submit" className="w-full" disabled={isLoading || !!successMessage}>
-            {isLoading ? "A criar conta..." : "Registar"}
-          </Button>
+              <Button type="submit" className="w-full" disabled={isLoading}>
+                {isLoading ? "A criar conta..." : "Registar"}
+              </Button>
+            </>
+          )}
         </form>
 
         <div className="mt-6 text-center text-sm">

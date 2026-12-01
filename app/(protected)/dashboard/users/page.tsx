@@ -49,6 +49,7 @@ import {
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
+import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 
 interface User {
   id: string;
@@ -115,6 +116,10 @@ export default function UsersPage() {
     }
     if (!isValidEmail(formData.email)) {
       toast("Introduza um endereço de e-mail válido");
+      return;
+    }
+    if (!isStrongPassword(formData.password)) {
+      toast(PASSWORD_POLICY_MESSAGE);
       return;
     }
 
@@ -298,6 +303,7 @@ export default function UsersPage() {
                   }
                   placeholder="••••••••"
                 />
+                <p className="mt-1 text-xs text-neutral-medium">{PASSWORD_POLICY_MESSAGE}</p>
               </div>
               <div>
                 <Label htmlFor="role">Função</Label>

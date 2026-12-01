@@ -17,8 +17,26 @@ export default function SignInPage() {
   const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [otp, setOtp] = useState("")
+  const [otpSent, setOtpSent] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const requestOtp = async () => {
+    const response = await fetch("/api/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      throw new Error(data?.error || "Não foi possível enviar o código OTP.")
+    }
+
+    setOtpSent(true)
+    setOtp("")
+    setError(null)
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,12 +44,28 @@ export default function SignInPage() {
     setError(null)
 
     try {
+      if (!otpSent) {
+        await requestOtp()
+        return
+      }
+
+      const verificationResponse = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, otp }),
+      })
+      const verificationData = await verificationResponse.json().catch(() => null)
+      if (!verificationResponse.ok) {
+        throw new Error(verificationData?.error || "Código OTP inválido ou expirado.")
+      }
+
       const result = await signIn.email({
         email,
         password,
       })
 
       if (result.error) {
+        setOtpSent(false)
         setError(result.error.message || "Falha no início de sessão")
       } else {
         const callbackURL = new URLSearchParams(window.location.search).get("callbackURL")
@@ -45,7 +79,7 @@ export default function SignInPage() {
         router.push(destination)
       }
     } catch (err) {
-      setError("Ocorreu um erro. Por favor, tente novamente.")
+      setError(err instanceof Error ? err.message : "Ocorreu um erro. Por favor, tente novamente.")
       console.error(err)
     } finally {
       setIsLoading(false)
@@ -74,7 +108,7 @@ export default function SignInPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              disabled={isLoading}
+              disabled={isLoading || otpSent}
             />
           </div>
 
@@ -87,12 +121,56 @@ export default function SignInPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              disabled={isLoading}
+              disabled={isLoading || otpSent}
             />
+            <Link
+              href="/auth/forgot-password"
+              className="block text-right text-sm text-primary hover:underline"
+            >
+              Esqueceu a palavra-passe?
+            </Link>
           </div>
 
+          {otpSent && (
+            <div className="space-y-2">
+              <Label htmlFor="otp">Código OTP enviado para o seu e-mail</Label>
+              <Input
+                id="otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                pattern="[0-9]{6}"
+                value={otp}
+                onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
+                required
+                disabled={isLoading}
+              />
+              <button
+                type="button"
+                className="text-sm text-primary hover:underline"
+                onClick={async () => {
+                  setIsLoading(true)
+                  setError(null)
+                  try {
+                    await requestOtp()
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Não foi possível enviar o código OTP.")
+                  } finally {
+                    setIsLoading(false)
+                  }
+                }}
+                disabled={isLoading}
+              >
+                Enviar novo código
+              </button>
+            </div>
+          )}
+
           <Button type="submit" className="w-full cursor-pointer" disabled={isLoading}>
-            {isLoading ? "A iniciar sessão..." : "Iniciar sessão"}
+            {isLoading
+              ? otpSent ? "A confirmar código..." : "A verificar palavra-passe..."
+              : otpSent ? "Confirmar código e iniciar sessão" : "Continuar"}
           </Button>
         </form>
         <div className="mt-6 text-center text-sm">

@@ -1,19 +1,173 @@
 import { betterAuth } from "better-auth"
 import { prismaAdapter } from "better-auth/adapters/prisma"
-import { PrismaClient } from "@prisma/client"
+import { emailOTP } from "better-auth/plugins"
+import { APIError, createAuthMiddleware } from "better-auth/api"
+import type { BetterAuthPlugin } from "better-auth/types"
+import { randomBytes, randomUUID } from "node:crypto"
+import { prisma } from "@/lib/prisma"
+import { sendOtpEmail, sendPasswordResetEmail } from "@/lib/mail"
+import { hashOtpLoginTicket, OTP_LOGIN_COOKIE } from "@/lib/auth-otp"
+import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy"
 
-const prisma = new PrismaClient()
+function readOtpLoginTicket(headers: Headers | undefined) {
+  const cookie = headers?.get("cookie")
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${OTP_LOGIN_COOKIE}=`))
+
+  return cookie?.slice(`${OTP_LOGIN_COOKIE}=`.length) ?? null
+}
+
+async function consumeInternalTicket(
+  headers: Headers | undefined,
+  headerName: string,
+  identifier: string,
+) {
+  const ticket = headers?.get(headerName)
+  if (!ticket) return false
+
+  const consumed = await prisma.verification.deleteMany({
+    where: {
+      identifier,
+      value: hashOtpLoginTicket(ticket),
+      expiresAt: { gt: new Date() },
+    },
+  })
+
+  return consumed.count === 1
+}
+
+const otpLoginGuard: BetterAuthPlugin = {
+  id: "otp-login-guard",
+  hooks: {
+    before: [
+      {
+        matcher: (context) =>
+          context.path === "/sign-in/email" ||
+          context.path === "/sign-in/email-otp" ||
+          context.path === "/forget-password/email-otp" ||
+          context.path === "/sign-up/email" ||
+          context.path === "/reset-password" ||
+          context.path === "/change-password" ||
+          (context.path?.startsWith("/email-otp/") === true &&
+            context.path !== "/email-otp/verify-email"),
+        handler: createAuthMiddleware(async (context) => {
+          if (
+            context.path === "/sign-up/email" ||
+            context.path === "/reset-password" ||
+            context.path === "/change-password"
+          ) {
+            const password =
+              context.path === "/sign-up/email"
+                ? context.body.password
+                : context.body.newPassword
+            if (typeof password !== "string" || !isStrongPassword(password)) {
+              throw new APIError("BAD_REQUEST", {
+                message: PASSWORD_POLICY_MESSAGE,
+              })
+            }
+            return
+          }
+
+          if (context.path === "/email-otp/send-verification-otp") {
+            const email =
+              typeof context.body.email === "string"
+                ? context.body.email.trim().toLowerCase()
+                : ""
+            const authorized = await consumeInternalTicket(
+              context.headers,
+              "x-otp-send-ticket",
+              `otp-send-ticket:${email}`,
+            )
+            if (!email || !authorized) {
+              throw new APIError("FORBIDDEN", {
+                message: "Valide a palavra-passe antes de solicitar um código OTP.",
+              })
+            }
+            return
+          }
+
+          if (context.path !== "/sign-in/email") {
+            throw new APIError("FORBIDDEN", {
+              message: "Este método de autenticação não está disponível.",
+            })
+          }
+
+          const email =
+            typeof context.body.email === "string"
+              ? context.body.email.trim().toLowerCase()
+              : ""
+          const ticket = readOtpLoginTicket(context.headers)
+          if (!email || !ticket) {
+            throw new APIError("FORBIDDEN", {
+              message: "Confirme o código enviado por e-mail antes de iniciar sessão.",
+            })
+          }
+
+          const ticketValue = hashOtpLoginTicket(ticket)
+          const consumedTicket = await prisma.verification.deleteMany({
+            where: {
+              identifier: `otp-login-ticket:${email}`,
+              value: ticketValue,
+              expiresAt: { gt: new Date() },
+            },
+          })
+
+          if (consumedTicket.count !== 1) {
+            throw new APIError("FORBIDDEN", {
+              message: "O código de confirmação expirou. Solicite um novo código.",
+            })
+          }
+        }),
+      },
+    ],
+  },
+}
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {} as any),
   emailAndPassword: {
     enabled: true,
-    autoSignIn: true,
+    autoSignIn: false,
+    requireEmailVerification: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 128,
+    resetPasswordTokenExpiresIn: 60 * 60,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) => {
+      await sendPasswordResetEmail({
+        to: user.email,
+        customerName: user.name,
+        resetUrl: url,
+      })
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: false,
   },
   appName: "Water Utility Management",
   baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000",
   secret: process.env.BETTER_AUTH_SECRET || "your-secret-key",
-  plugins: [],
+  plugins: [
+    emailOTP({
+      expiresIn: 600,
+      allowedAttempts: 3,
+      storeOTP: "hashed",
+      sendVerificationOTP: async ({ email, otp }) => {
+        const user = await prisma.user.findUnique({
+          where: { email: email.toLowerCase() },
+          select: { name: true },
+        })
+        await sendOtpEmail({
+          to: email,
+          customerName: user?.name ?? "Cliente",
+          code: otp,
+          expiresInMinutes: 10,
+        })
+      },
+    }),
+    otpLoginGuard,
+  ],
   user: {
     additionalFields: {
       role: {

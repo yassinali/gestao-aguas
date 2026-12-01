@@ -6,6 +6,7 @@ import { subscriptionWriteGuard } from "@/lib/subscription";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
+import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
 
 export async function GET(request: Request) {
   try {
@@ -71,6 +72,9 @@ export async function POST(request: Request) {
     }
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido." }, { status: 400 });
+    }
+    if (typeof body.password !== "string" || !isStrongPassword(body.password)) {
+      return NextResponse.json({ error: PASSWORD_POLICY_MESSAGE }, { status: 400 });
     }
 
     // Criar utilizador com Better Auth
