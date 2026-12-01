@@ -198,7 +198,7 @@ export default function MarketingPage() {
           </div>
           <Button onClick={generateDraft} disabled={!prompt.trim() || isGenerating}>
             {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-            {isGenerating ? <><Sparkles className="mr-2 h-4 w-4 animate-spin" /> A gerar...</> : <><Sparkles className="mr-2 h-4 w-4" /> Gerar com AI</>}
+            {isGenerating ? <>A gerar...</> : <> Gerar com AI</>}
           </Button>
         </CardContent>
       </Card>
