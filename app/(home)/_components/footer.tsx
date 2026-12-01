@@ -73,7 +73,7 @@ export default function Footer() {
                 </a>
               </li>
               <li>
-                <a href="mailto:mozsoftware@gmail.com" className="hover:opacity-100 transition-opacity">
+                <a href="mailto:mufamaju.ali@aquaflowmz.space" className="hover:opacity-100 transition-opacity">
                   mufamaju.ali@aquaflowmz.space
                 </a>
               </li>
