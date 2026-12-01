@@ -84,6 +84,7 @@ export default function AuthSettingsPage() {
               <div className="flex items-start gap-3">
                 <Checkbox
                   id="registration-otp"
+                  className="cursor-pointer"
                   checked={settings.registrationOtpRequired}
                   onCheckedChange={(checked) =>
                     setSettings({ ...settings, registrationOtpRequired: checked === true })
@@ -101,6 +102,7 @@ export default function AuthSettingsPage() {
               <div className="flex items-start gap-3">
                 <Checkbox
                   id="login-otp"
+                  className="cursor-pointer"
                   checked={settings.loginOtpRequired}
                   onCheckedChange={(checked) =>
                     setSettings({ ...settings, loginOtpRequired: checked === true })
@@ -115,7 +117,7 @@ export default function AuthSettingsPage() {
                 </div>
               </div>
 
-              <Button onClick={saveSettings} disabled={isSaving}>
+              <Button onClick={saveSettings} disabled={isSaving} className="cursor-pointer">
                 {isSaving ? "A guardar..." : "Guardar configurações"}
               </Button>
             </>
