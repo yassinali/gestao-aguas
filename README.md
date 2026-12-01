@@ -45,6 +45,20 @@ deletes a company only after its three-day correction period has expired.
 
 For local development, start the Inngest Dev Server with
 `npx inngest-cli@latest dev` and run the app with `INNGEST_DEV=1`.
+
+## Marketing email campaigns
+
+Configure `OPENROUTER_API_KEY` in the deployment environment to generate
+editable campaign drafts. `OPENROUTER_MODEL` is optional and defaults to
+`openai/gpt-4o-mini`. Campaign delivery uses the existing `RESEND_API_KEY`;
+`RESEND_MARKETING_FROM_EMAIL` can override the existing sender address.
+Unsubscribe links use `MARKETING_UNSUBSCRIBE_SECRET` or `BETTER_AUTH_SECRET`,
+which must be a stable random secret of at least 32 characters.
+
+Apply the Prisma migration before deploying. Company administrators can opt in
+or out under **Definições da Empresa**. Only verified administrators who have
+actively opted in are eligible for campaigns; every campaign must be reviewed
+and explicitly confirmed by the super administrator before sending.
 # aguas
 # gestao-aguas
 # gestao-aguas

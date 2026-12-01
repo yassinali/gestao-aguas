@@ -57,6 +57,11 @@ export default function CompanyPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  const [canManageMarketing, setCanManageMarketing] = useState(false);
+  const [marketingOptedIn, setMarketingOptedIn] = useState(false);
+  const [marketingPreferenceLoading, setMarketingPreferenceLoading] = useState(true);
+  const [marketingPreferenceSaving, setMarketingPreferenceSaving] = useState(false);
+  const [marketingPreferenceError, setMarketingPreferenceError] = useState("");
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -78,6 +83,71 @@ export default function CompanyPage() {
 
     fetchSettings();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function fetchMarketingPreference() {
+      try {
+        const response = await fetch("/api/admin/marketing-preference", {
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Não foi possível carregar a preferência de marketing.");
+        }
+        if (active) {
+          setCanManageMarketing(data.canManage === true);
+          setMarketingOptedIn(data.optedIn === true);
+        }
+      } catch (error) {
+        if (active) {
+          setMarketingPreferenceError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar a preferência de marketing.",
+          );
+        }
+      } finally {
+        if (active) setMarketingPreferenceLoading(false);
+      }
+    }
+
+    fetchMarketingPreference();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function updateMarketingPreference(optedIn: boolean) {
+    setMarketingPreferenceSaving(true);
+    setMarketingPreferenceError("");
+    try {
+      const response = await fetch("/api/admin/marketing-preference", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optedIn }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível guardar a preferência.");
+      }
+      setMarketingOptedIn(data.optedIn === true);
+      toast(
+        data.optedIn
+          ? "Consentimento para e-mails de marketing guardado."
+          : "Descadastro de e-mails de marketing guardado.",
+      );
+    } catch (error) {
+      setMarketingPreferenceError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível guardar a preferência.",
+      );
+    } finally {
+      setMarketingPreferenceSaving(false);
+    }
+  }
 
   const handleSettingsChange = (newSettings: CompanySettings) => {
     setSettings(newSettings);
@@ -403,6 +473,41 @@ export default function CompanyPage() {
               </div>
             </CardContent>
           </Card>
+          {(canManageMarketing || marketingPreferenceError) && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Comunicações de marketing</CardTitle>
+                <CardDescription>
+                  Escolha se pretende receber novidades e campanhas da AquaFlow no seu e-mail de administrador.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {marketingPreferenceError && (
+                  <p role="alert" className="text-sm text-red-700">
+                    {marketingPreferenceError}
+                  </p>
+                )}
+                {canManageMarketing && (
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="marketing-email-opt-in"
+                      checked={marketingOptedIn}
+                      disabled={marketingPreferenceLoading || marketingPreferenceSaving}
+                      onCheckedChange={(checked) => updateMarketingPreference(checked === true)}
+                    />
+                    <div className="space-y-1">
+                      <Label htmlFor="marketing-email-opt-in" className="cursor-pointer font-medium">
+                        Quero receber e-mails de marketing da AquaFlow
+                      </Label>
+                      <p className="text-xs text-neutral-medium">
+                        Pode cancelar a subscrição a qualquer momento. Mensagens necessárias sobre a sua conta não são afectadas.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="pricing" className="space-y-6">

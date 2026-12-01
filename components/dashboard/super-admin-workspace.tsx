@@ -57,7 +57,9 @@ export function SuperAdminWorkspace({ children }: { children: ReactNode }) {
 
   const selectedCompany = context.companies.find((company) => company.id === context.selectedCompanyId);
   const canRenderWithoutCompany =
-    pathname.startsWith("/dashboard/tickets") || pathname.startsWith("/dashboard/companies");
+    pathname.startsWith("/dashboard/tickets") ||
+    pathname.startsWith("/dashboard/companies") ||
+    pathname.startsWith("/dashboard/marketing");
 
   return (
     <div className="space-y-5 p-4 sm:p-6">

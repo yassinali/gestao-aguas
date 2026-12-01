@@ -61,6 +61,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   const isSuperAdmin = isSuperAdminEmail(session.user.email);
+  if (pathname.startsWith("/dashboard/marketing") && !isSuperAdmin) {
+    redirect("/dashboard");
+  }
   const companyContactInvalid =
     subscription?.contactCorrectionRequired === true;
   const contactCorrectionRequired =
