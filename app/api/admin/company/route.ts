@@ -7,6 +7,10 @@ import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-com
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { isValidEmail, normalizeEmail } from "@/lib/email"
 import {
+  DUPLICATE_COMPANY_EMAIL_ERROR,
+  isDuplicateCompanyEmailError,
+} from "@/lib/company-email"
+import {
   MOZAMBIQUE_PHONE_ERROR,
   MOZAMBIQUE_TAX_ID_ERROR,
   isValidMozambiquePhone,
@@ -108,6 +112,19 @@ export async function PUT(request: Request) {
     const email = normalizeEmail(body.email)
     if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Introduza um endereço de e-mail válido para a empresa." }, { status: 400 })
+    }
+    const duplicateCompany = await prisma.company.findFirst({
+      where: {
+        id: { not: companyId },
+        email: { equals: email, mode: "insensitive" },
+      },
+      select: { id: true },
+    })
+    if (duplicateCompany) {
+      return NextResponse.json(
+        { error: DUPLICATE_COMPANY_EMAIL_ERROR, code: "COMPANY_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      )
     }
     if (unchangedInvalidContact && !isSuperAdmin) {
       return NextResponse.json(
@@ -211,6 +228,12 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ company })
   } catch (error) {
+    if (isDuplicateCompanyEmailError(error)) {
+      return NextResponse.json(
+        { error: DUPLICATE_COMPANY_EMAIL_ERROR, code: "COMPANY_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      )
+    }
     console.error("Error updating company:", error)
     return NextResponse.json({ error: "Failed to update company" }, { status: 500 })
   }

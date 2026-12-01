@@ -6,6 +6,10 @@ import { generateReferralCode } from "@/lib/referral-code";
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import {
+  DUPLICATE_COMPANY_EMAIL_ERROR,
+  isDuplicateCompanyEmailError,
+} from "@/lib/company-email";
+import {
   MOZAMBIQUE_PHONE_ERROR,
   MOZAMBIQUE_TAX_ID_ERROR,
   isValidMozambiquePhone,
@@ -332,6 +336,16 @@ export async function POST(request: Request) {
     if (!validation.success) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
+    const duplicateCompany = await prisma.company.findFirst({
+      where: { email: { equals: generalData.email, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (duplicateCompany) {
+      return NextResponse.json(
+        { error: DUPLICATE_COMPANY_EMAIL_ERROR, code: "COMPANY_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
@@ -411,6 +425,12 @@ export async function POST(request: Request) {
       if (Array.isArray(target) && target.includes("taxId")) {
         return NextResponse.json(
           { error: "Este NUIT já está associado a uma empresa." },
+          { status: 409 },
+        );
+      }
+      if (isDuplicateCompanyEmailError(error)) {
+        return NextResponse.json(
+          { error: DUPLICATE_COMPANY_EMAIL_ERROR, code: "COMPANY_EMAIL_ALREADY_EXISTS" },
           { status: 409 },
         );
       }
@@ -496,6 +516,23 @@ export async function PUT(request: Request) {
         };
       }
 
+      if (step === "general") {
+        const email = normalizeEmail(body.data.email);
+        const duplicateCompany = await transaction.company.findFirst({
+          where: {
+            id: { not: companyId },
+            email: { equals: email, mode: "insensitive" },
+          },
+          select: { id: true },
+        });
+        if (duplicateCompany) {
+          return {
+            error: DUPLICATE_COMPANY_EMAIL_ERROR,
+            status: 409,
+          };
+        }
+      }
+
       const savedStep = Math.max(company.settingsOnboardingStep, stepIndex + 1);
       const settingsOnboardingCompleted = savedStep === 4;
       const updatedCompany = await transaction.company.update({
@@ -523,6 +560,12 @@ export async function PUT(request: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
+    if (isDuplicateCompanyEmailError(error)) {
+      return NextResponse.json(
+        { error: DUPLICATE_COMPANY_EMAIL_ERROR, code: "COMPANY_EMAIL_ALREADY_EXISTS" },
+        { status: 409 },
+      );
+    }
     console.error("Erro ao guardar uma secção do onboarding:", error);
     return NextResponse.json(
       { error: "Não foi possível guardar esta secção. Tente novamente." },
