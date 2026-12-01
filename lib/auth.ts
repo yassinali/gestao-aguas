@@ -146,7 +146,8 @@ export const auth = betterAuth({
     sendOnSignUp: false,
   },
   appName: "Water Utility Management",
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "http://localhost:3000",
+  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "https://www.aquaflowmz.space",
+  trustedOrigins: ["https://aquaflowmz.space", "https://www.aquaflowmz.space"],
   secret: process.env.BETTER_AUTH_SECRET || "your-secret-key",
   plugins: [
     emailOTP({

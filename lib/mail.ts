@@ -25,7 +25,7 @@ function escapeHtml(value: string) {
 
 function getAppUrl(path = "/auth/sign-in") {
   const appOrigin = new URL(
-    process.env.NEXT_PUBLIC_BETTER_AUTH_URL ?? "http://localhost:3000",
+    process.env.NEXT_PUBLIC_BETTER_AUTH_URL ?? "https://www.aquaflowmz.space",
   ).origin;
   return new URL(path, appOrigin).toString();
 }
