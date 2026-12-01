@@ -78,14 +78,14 @@ export default function NewTicketPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
       <div>
-        <Link href="/dashboard/tickets" className="text-sm font-medium text-primary hover:underline">← Voltar aos tickets</Link>
-        <h1 className="mt-3 text-3xl font-bold text-neutral-dark">Novo ticket</h1>
+        <Link href="/dashboard/tickets" className="text-sm font-medium text-primary hover:underline">← Voltar ao suporte</Link>
+        <h1 className="mt-3 text-3xl font-bold text-neutral-dark">Contactar o suporte</h1>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Descreva a situação</CardTitle>
-          <CardDescription>O suporte poderá responder nesta conversa. Pode anexar até duas imagens, com até 1 MB cada.</CardDescription>
+          <CardTitle>Como podemos ajudar?</CardTitle>
+          <CardDescription>A equipa de suporte responderá nesta conversa. Pode anexar até duas imagens, com até 1 MB cada.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={submitTicket} className="space-y-5">
@@ -139,7 +139,7 @@ export default function NewTicketPage() {
             </div>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <Button type="submit" disabled={isSending}>
-              {isSending ? "A enviar..." : "Criar ticket"}
+              {isSending ? "A enviar..." : "Enviar pedido"}
             </Button>
           </form>
         </CardContent>

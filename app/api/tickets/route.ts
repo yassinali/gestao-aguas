@@ -9,8 +9,13 @@ export async function GET(request: Request) {
   if (!session) return NextResponse.json({ error: "Inicie sessão." }, { status: 401 });
 
   const isSuperAdmin = isSuperAdminEmail(session.user.email);
+  const requestedScope = new URL(request.url).searchParams.get("scope");
+  if (requestedScope && requestedScope !== "mine") {
+    return NextResponse.json({ error: "Filtro de tickets inválido." }, { status: 400 });
+  }
+  const onlyMine = requestedScope === "mine";
   const tickets = await prisma.supportTicket.findMany({
-    where: isSuperAdmin ? undefined : { createdById: session.user.id },
+    where: isSuperAdmin && !onlyMine ? undefined : { createdById: session.user.id },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,
@@ -53,12 +58,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return NextResponse.json({ error: "Inicie sessão." }, { status: 401 });
-  if (isSuperAdminEmail(session.user.email)) {
-    return NextResponse.json(
-      { error: "O super admin pode gerir e responder aos tickets, mas não criar tickets." },
-      { status: 403 },
-    );
-  }
 
   try {
     const body = await request.json();

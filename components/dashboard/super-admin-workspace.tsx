@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ShieldCheck } from "lucide-react";
 
 type Company = { id: string; name: string };
 type CompanyContext = { companies: Company[]; selectedCompanyId: string | null };
@@ -57,17 +58,22 @@ export function SuperAdminWorkspace({ children }: { children: ReactNode }) {
 
   const selectedCompany = context.companies.find((company) => company.id === context.selectedCompanyId);
   const canRenderWithoutCompany =
+    pathname.startsWith("/dashboard/tickets") ||
     pathname.startsWith("/dashboard/ticket-management") ||
     pathname.startsWith("/dashboard/companies") ||
     pathname.startsWith("/dashboard/marketing") ||
     pathname.startsWith("/dashboard/auth-settings");
 
   return (
-    <div
-      className={`min-h-full space-y-5 p-4 sm:p-6 ${
-        pathname.startsWith("/dashboard/ticket-management") ? "bg-sky-50/70" : ""
-      }`}
-    >
+    <div className="space-y-5 p-4 sm:p-6">
+      <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950">
+        <ShieldCheck className="h-5 w-5 shrink-0 text-amber-700" />
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-amber-800">Área do Super Admin</p>
+          <p className="text-sm">Gestão global da plataforma</p>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-white p-4">
         <label htmlFor="super-admin-company" className="text-sm font-semibold">Empresa activa</label>
         <select

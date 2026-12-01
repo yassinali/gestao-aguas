@@ -53,6 +53,7 @@ export function TicketDetailsPage({ isSuperAdminArea }: { isSuperAdminArea: bool
   const params = useParams<{ id: string }>();
   const ticketId = params.id;
   const ticketListPath = isSuperAdminArea ? "/dashboard/ticket-management" : "/dashboard/tickets";
+  const ticketListLabel = isSuperAdminArea ? "Voltar à gestão de tickets" : "Voltar ao suporte";
   const router = useRouter();
   const { data: session } = useSessionData();
   const [ticket, setTicket] = useState<Ticket | null>(null);
@@ -240,7 +241,7 @@ export function TicketDetailsPage({ isSuperAdminArea }: { isSuperAdminArea: bool
     return (
       <div className="space-y-4 p-8">
         <p role="alert" className="text-red-700">{error}</p>
-        <Button variant="outline" onClick={() => router.push(ticketListPath)}>Voltar aos tickets</Button>
+        <Button variant="outline" onClick={() => router.push(ticketListPath)}>{ticketListLabel}</Button>
       </div>
     );
   }
@@ -256,7 +257,7 @@ export function TicketDetailsPage({ isSuperAdminArea }: { isSuperAdminArea: bool
     <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <Link href={ticketListPath} className="text-sm font-medium text-primary hover:underline">← Voltar aos tickets</Link>
+          <Link href={ticketListPath} className="text-sm font-medium text-primary hover:underline">← {ticketListLabel}</Link>
           <h1 className="mt-3 text-2xl font-bold text-neutral-dark sm:text-3xl">{ticket.title}</h1>
           <p className="mt-1 text-sm text-neutral-medium">
             Ticket {ticket.id.slice(-8).toUpperCase()} · Criado por {ticket.createdBy.name}

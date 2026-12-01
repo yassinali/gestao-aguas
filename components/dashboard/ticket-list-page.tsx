@@ -5,6 +5,8 @@ import Link from "next/link";
 import { LifeBuoy, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { isSuperAdminEmail } from "@/lib/super-admin";
+import { useSessionData } from "@/lib/hooks/useSessionData";
 
 type TicketSummary = {
   id: string;
@@ -22,12 +24,17 @@ type TicketSummary = {
 };
 
 export function TicketListPage({ isSuperAdminArea }: { isSuperAdminArea: boolean }) {
+  const { data: session, isPending: sessionPending } = useSessionData();
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const isSuperAdmin = isSuperAdminEmail(session?.user?.email);
 
   useEffect(() => {
-    fetch("/api/tickets")
+    if (sessionPending || !session) return;
+
+    const scope = !isSuperAdminArea && isSuperAdmin ? "?scope=mine" : "";
+    fetch(`/api/tickets${scope}`)
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Não foi possível carregar os tickets.");
@@ -35,22 +42,29 @@ export function TicketListPage({ isSuperAdminArea }: { isSuperAdminArea: boolean
       })
       .catch((fetchError: Error) => setError(fetchError.message))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [session, sessionPending, isSuperAdmin, isSuperAdminArea]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold text-neutral-dark">
-            {isSuperAdminArea ? "Gestão de tickets" : "Os meus tickets"}
+            {isSuperAdminArea ? "Gestão de tickets" : "Suporte"}
           </h1>
           <p className="mt-2 text-neutral-medium">
-            {isSuperAdminArea ? "Responda aos utilizadores e acompanhe os pedidos de suporte." : "Crie um pedido de suporte e acompanhe a conversa."}
+            {isSuperAdminArea
+              ? "Responda aos utilizadores e acompanhe os pedidos de suporte."
+              : "Envie um pedido e acompanhe as respostas da equipa de suporte."}
           </p>
         </div>
+        {!isSuperAdminArea && isSuperAdmin && (
+          <p className="w-full rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            Área de teste do suporte: os pedidos criados aqui ficam associados à conta super admin.
+          </p>
+        )}
         {!isSuperAdminArea && (
           <Button asChild>
-            <Link href="/dashboard/tickets/new"><Plus className="mr-2 h-4 w-4" />Novo ticket</Link>
+            <Link href="/dashboard/tickets/new"><Plus className="mr-2 h-4 w-4" />Contactar o suporte</Link>
           </Button>
         )}
       </div>
@@ -66,7 +80,7 @@ export function TicketListPage({ isSuperAdminArea }: { isSuperAdminArea: boolean
             <p className="text-sm text-neutral-medium">
               {isSuperAdminArea
                 ? "Os pedidos de suporte enviados pelos utilizadores aparecerão aqui."
-                : "Use “Novo ticket” para entrar em contacto com o suporte."}
+                : "Ainda não enviou nenhum pedido ao suporte. Use o botão acima para contactar a equipa."}
             </p>
           </CardContent>
         </Card>
