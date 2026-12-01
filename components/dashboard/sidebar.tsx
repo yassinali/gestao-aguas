@@ -1,5 +1,6 @@
 "use client"
 
+import { Fragment } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
@@ -88,22 +89,26 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       </div>
 
       <nav className="flex-1 p-4 space-y-2 overflow-auto">
-        {menuItems.map((item) => {
+        {menuItems.map((item, index) => {
           const Icon = item.icon
           const isActive = pathname === item.href
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              className={cn(
-                "flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
-                isActive ? "bg-primary text-white" : "text-neutral-dark hover:bg-neutral-light",
+            <Fragment key={item.href}>
+              {isSuperAdmin && index === 4 && (
+                <div role="separator" className="my-3 border-t border-neutral-200" />
               )}
-            >
-              <Icon className="w-5 h-5" />
-              {item.label}
-            </Link>
+              <Link
+                href={item.href}
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center gap-3 px-4 py-2 rounded-lg text-sm font-medium transition-colors",
+                  isActive ? "bg-primary text-white" : "text-neutral-dark hover:bg-neutral-light",
+                )}
+              >
+                <Icon className="w-5 h-5" />
+                {item.label}
+              </Link>
+            </Fragment>
           )
         })}
       </nav>
