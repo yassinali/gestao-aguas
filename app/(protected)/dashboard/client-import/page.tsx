@@ -517,7 +517,7 @@ export default function ClientImportPage() {
             <div className="flex justify-end">
               <Button
                 type="button"
-                disabled={!canConfirm || isImporting || isPreviewing}
+              //  disabled={!canConfirm || isImporting || isPreviewing}
                 onClick={handleConfirm}
               >
                 {isImporting
