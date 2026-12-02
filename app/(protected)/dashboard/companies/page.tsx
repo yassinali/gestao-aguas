@@ -128,7 +128,8 @@ export default function CompaniesPage() {
             ? {
                 ...currentCompany,
                 active: true,
-                planExpiresAt: result.company?.paidUntil ?? currentCompany.planExpiresAt,
+              paidUntil: result.company?.paidUntil ?? currentCompany.paidUntil,
+              planExpiresAt: result.company?.paidUntil ?? currentCompany.planExpiresAt,
               }
             : currentCompany,
         ),
@@ -235,6 +236,7 @@ export default function CompaniesPage() {
               <TableBody>
                 {companies.map((company) => {
                   const isSavingThis = savingCompanyId === company.id;
+                  const isRenewal = company.active && !isTrial(company);
 
                   return (
                     <TableRow key={company.id} className="hover:bg-neutral-50">
@@ -311,19 +313,20 @@ export default function CompaniesPage() {
                           onClick={() => setSelectedCompany(company)}
                           disabled={savingCompanyId !== null}
                           size="sm"
+                          variant={isRenewal ? "outline" : "default"}
                           className={`whitespace-nowrap text-xs ${
-                            company.active
-                              ? "bg-blue-600 text-white hover:bg-blue-700"
-                              : "bg-emerald-600 text-white hover:bg-emerald-700"
+                            isRenewal
+                              ? "rounded-full border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 hover:text-amber-900"
+                              : "rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
                           }`}
                         >
                           {isSavingThis ? (
                             <>
                               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                              A activar...
+                              {isRenewal ? "A renovar..." : "A activar..."}
                             </>
                           ) : (
-                            `Confirmar e ${company.active ? "renovar" : "activar"}`
+                            `Confirmar e ${isRenewal ? "renovar" : "activar"}`
                           )}
                         </Button>
                       </TableCell>
@@ -383,7 +386,9 @@ export default function CompaniesPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {selectedCompany?.active ? "Renovar plano da empresa" : "Activar plano da empresa"}
+              {selectedCompany?.active && !isTrial(selectedCompany)
+                ? "Renovar plano da empresa"
+                : "Activar plano da empresa"}
             </DialogTitle>
             <DialogDescription>
               {selectedCompany
@@ -412,7 +417,11 @@ export default function CompaniesPage() {
                   A confirmar...
                 </>
               ) : (
-                `Confirmar e ${selectedCompany?.active ? "renovar" : "activar"} ${planDurationDays} dias`
+                `Confirmar e ${
+                  selectedCompany?.active && !isTrial(selectedCompany)
+                    ? "renovar"
+                    : "activar"
+                } ${planDurationDays} dias`
               )}
             </Button>
           </DialogFooter>

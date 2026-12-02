@@ -4,7 +4,7 @@ import { Fragment } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy, Building2, Mail, ShieldCheck } from "lucide-react"
+import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy, Building2, Mail, ShieldCheck, FileSpreadsheet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/lib/auth-client"
 
@@ -29,6 +29,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       { href: "/dashboard/plan", label: "Plano e pagamento", icon: CreditCard },
       { href: "/dashboard/referrals", label: "Referências e descontos", icon: Gift },
       { href: "/dashboard/clients", label: "Clientes", icon: Users },
+      { href: "/dashboard/client-import", label: "Carregar mapa", icon: FileSpreadsheet },
       { href: "/dashboard/readings", label: "Leituras de Contadores", icon: FileText },
       { href: "/dashboard/meters", label: "Contadores", icon: FileText },
       { href: "/dashboard/invoices", label: "Facturas", icon: FileText },
@@ -42,6 +43,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
 
     const cashierItems = [
       ...commonItems,
+      { href: "/dashboard/client-import", label: "Carregar mapa", icon: FileSpreadsheet },
       { href: "/dashboard/readings", label: "Leituras de Contadores", icon: FileText },
       { href: "/dashboard/invoices", label: "Facturas", icon: FileText },
       { href: "/dashboard/reports", label: "Relatórios", icon: BarChart3 },

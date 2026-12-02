@@ -187,7 +187,7 @@ model Client {
   companyId String
   company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  email   String
+  email   String?
   phone   String
   name    String
   address String
@@ -258,6 +258,7 @@ model Meter {
 
   meterNumber  String
   serialNumber String
+  zone         MeterZone?
 
   status           MeterStatus @default(ACTIVE)
   installationDate DateTime    @default(now())
@@ -297,6 +298,11 @@ enum MeterStatus {
   INACTIVE
   DAMAGED
   REPLACED
+}
+
+enum MeterZone {
+  A
+  B
 }
 
 ///////////////////////////////////////////////////////////

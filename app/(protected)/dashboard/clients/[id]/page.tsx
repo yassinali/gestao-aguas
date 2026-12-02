@@ -114,7 +114,7 @@ interface ClientCutNotice {
 interface Client {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string;
   address: string;
   isActive: boolean;
@@ -370,20 +370,20 @@ export default function ClientDetailsPage() {
                 <Label className="text-sm font-semibold text-neutral-medium">
                   Email
                 </Label>
-                <p className="text-neutral-dark">{client.email}</p>
+                <p className="text-neutral-dark">{client.email || "Não informado"}</p>
               </div>
               <div>
                 <Label className="text-sm font-semibold text-neutral-medium">
                   Telefone
                 </Label>
-                <p className="text-neutral-dark">{client.phone}</p>
+                <p className="text-neutral-dark">{client.phone || "Não informado"}</p>
               </div>
             </div>
             <div>
               <Label className="text-sm font-semibold text-neutral-medium">
                 Morada
               </Label>
-              <p className="text-neutral-dark">{client.address}</p>
+              <p className="text-neutral-dark">{client.address || "Não informado"}</p>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

@@ -14,7 +14,7 @@ import { toast } from "sonner"
 interface DelinquentClient {
   id: string
   name: string
-  email: string
+  email: string | null
   phone: string
   totalDebt: number
   overdueInvoices: number
@@ -126,7 +126,7 @@ export default function DelinquentClientsPage() {
                   {clients.map((client) => (
                     <TableRow key={client.id} className="bg-red-50">
                       <TableCell className="font-medium">{client.name}</TableCell>
-                      <TableCell>{client.email}</TableCell>
+                      <TableCell>{client.email || "—"}</TableCell>
                       <TableCell>{client.phone}</TableCell>
                       <TableCell>
                         <Badge className="bg-red-100 text-red-800">{client.overdueInvoices}</Badge>

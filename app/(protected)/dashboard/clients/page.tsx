@@ -56,7 +56,7 @@ interface Meter {
 interface Client {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string;
   address: string;
   isActive: boolean;
@@ -207,7 +207,7 @@ export default function ClientsPage() {
     setEditingClient(client);
     setFormData({
       name: client.name,
-      email: client.email,
+      email: client.email ?? "",
       phone: client.phone,
       address: client.address,
       meterNumber: "",
@@ -563,13 +563,13 @@ export default function ClientsPage() {
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div className="flex items-center gap-1">
-                              <Phone size={16} /> Telefone: {client.phone}
+                              <Phone size={16} /> Telefone: {client.phone || "Por preencher"}
                             </div>
                             <div className="flex items-center gap-1 justify-center text-sm">
-                              <Mail size={16} /> {client.email}
+                              <Mail size={16} /> {client.email || "Por preencher"}
                             </div>
                             <div className="flex items-center gap-1">
-                              <MapPin size={16} /> Morada: {client.address}
+                              <MapPin size={16} /> Morada: {client.address || "Por preencher"}
                             </div>
                             <div className="flex items-center gap-1 justify-center">
                               <Calendar size={16} /> Registado em:{" "}
