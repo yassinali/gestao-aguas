@@ -39,6 +39,12 @@ export async function POST(request: Request) {
     if (reading.companyId !== companyId) {
       return NextResponse.json({ error: "Leitura não pertence à empresa seleccionada." }, { status: 403 })
     }
+  //  if (reading.isInitialReading) {
+  //     return NextResponse.json(
+  //       { error: "Uma primeira leitura é apenas um valor-base e não pode gerar factura." },
+  //       { status: 409 },
+  //     )
+  //   } 
 
     // Busca dados da empresa para calcular cobrança
     const company = await prisma.company.findUnique({

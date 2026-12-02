@@ -26,7 +26,14 @@ import {
 } from "@/components/ui/table";
 import { AlertCircle, Download, FileText, Loader2, Printer, Save, Settings2 } from "lucide-react";
 
-type ReportType = "debtors" | "payments" | "invoices" | "consumption" | "clients" | "notices";
+type ReportType =
+  | "debtors"
+  | "payments"
+  | "invoices"
+  | "consumption"
+  | "clients"
+  | "notices"
+  | "cutOrders";
 type ReportRow = Record<string, string | number | boolean | null>;
 
 type ReportColumn = {
@@ -40,6 +47,8 @@ type CutNotice = {
   debtAmount: number;
   overdueInvoiceCount: number;
   overdueDays: number;
+  source: "AUTOMATIC" | "EXCEL_IMPORT";
+  message: string | null;
   status: "PENDING" | "DELIVERED" | "RESOLVED";
   createdAt: string;
   deliveredAt: string | null;
@@ -52,13 +61,22 @@ type CutNotice = {
   };
 };
 
+type CutOrder = {
+  id: string;
+  message: string;
+  status: "PENDING" | "COMPLETED" | "CANCELED";
+  createdAt: string;
+  client: { id: string; name: string; phone: string };
+  meter: { id: string; meterNumber: string };
+};
+
 type NoticeSettings = {
   minimumOverdueDays: number | null;
   minimumDebt: number | null;
   configuredAt: string | null;
 };
 
-const REPORTS: Record<Exclude<ReportType, "notices">, {
+const REPORTS: Record<Exclude<ReportType, "notices" | "cutOrders">, {
   title: string;
   dateLabel: string;
   totalLabel: string;
@@ -142,6 +160,7 @@ const REPORT_TABS: { value: ReportType; label: string }[] = [
   { value: "consumption", label: "Consumo" },
   { value: "clients", label: "Clientes" },
   { value: "notices", label: "Avisos de corte" },
+  { value: "cutOrders", label: "Ordens de corte" },
 ];
 
 function localDateValue(date: Date) {
@@ -194,6 +213,7 @@ export default function ReportsPage() {
   const [to, setTo] = useState(() => localDateValue(new Date()));
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [notices, setNotices] = useState<CutNotice[]>([]);
+  const [cutOrders, setCutOrders] = useState<CutOrder[]>([]);
   const [companyName, setCompanyName] = useState("");
   const [summary, setSummary] = useState({ count: 0, total: 0 });
   const [isLoading, setIsLoading] = useState(true);
@@ -248,6 +268,13 @@ export default function ReportsPage() {
           if (active) setNotices(result.notices);
           return;
         }
+        if (activeReport === "cutOrders") {
+          const response = await fetch("/api/admin/reports/cut-orders");
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Falha ao carregar ordens.");
+          if (active) setCutOrders(result.orders);
+          return;
+        }
 
         const params = new URLSearchParams({ type: activeReport, from, to });
         const response = await fetch(`/api/admin/reports?${params}`);
@@ -270,7 +297,10 @@ export default function ReportsPage() {
     };
   }, [session, activeReport, from, to]);
 
-  const report = activeReport === "notices" ? null : REPORTS[activeReport];
+  const report =
+    activeReport === "notices" || activeReport === "cutOrders"
+      ? null
+      : REPORTS[activeReport];
   const reportTotal = useMemo(() => {
     if (!report) return "";
     if (activeReport === "clients") return summary.count.toLocaleString("pt-MZ");
@@ -442,7 +472,13 @@ export default function ReportsPage() {
       pdf.setTextColor(31, 102, 75);
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(20);
-      pdf.text("AVISO DE CORTE", pageWidth / 2, 65, { align: "center" });
+      const isExcelNotice = notice.source === "EXCEL_IMPORT";
+      pdf.text(
+        isExcelNotice ? "REGISTO IMPORTADO - AVISO DE CORTE" : "AVISO DE CORTE",
+        pageWidth / 2,
+        65,
+        { align: "center" },
+      );
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
       pdf.setTextColor(104, 119, 114);
@@ -461,38 +497,63 @@ export default function ReportsPage() {
       if (address) pdf.text(pdf.splitTextToSize(address, width), margin, 111);
 
       pdf.setFontSize(11);
-      const message =
-        "Verificámos a existência de faturas de água vencidas associadas à sua conta. Solicitamos a regularização do valor em dívida ou o contacto com a empresa para esclarecimento.";
-      pdf.text(pdf.splitTextToSize(message, width), margin, 132, { lineHeightFactor: 1.5 });
+      if (isExcelNotice) {
+        pdf.text(
+          "Mensagem importada do mapa de leituras:",
+          margin,
+          132,
+        );
+        pdf.setFillColor(239, 247, 243);
+        pdf.setDrawColor(218, 228, 223);
+        pdf.roundedRect(margin, 144, width, 46, 3, 3, "FD");
+        pdf.setTextColor(27, 44, 40);
+        pdf.text(
+          pdf.splitTextToSize(notice.message ?? "Aviso de corte", width - 16),
+          margin + 8,
+          158,
+          { lineHeightFactor: 1.5 },
+        );
+        pdf.setFontSize(9);
+        pdf.setTextColor(104, 119, 114);
+        pdf.text(
+          "Registo importado do Excel; não representa valores de dívida.",
+          margin,
+          204,
+        );
+      } else {
+        const message =
+          "Verificámos a existência de faturas de água vencidas associadas à sua conta. Solicitamos a regularização do valor em dívida ou o contacto com a empresa para esclarecimento.";
+        pdf.text(pdf.splitTextToSize(message, width), margin, 132, { lineHeightFactor: 1.5 });
 
-      pdf.setFillColor(239, 247, 243);
-      pdf.setDrawColor(218, 228, 223);
-      pdf.roundedRect(margin, 154, width, 42, 3, 3, "FD");
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(8);
-      pdf.setTextColor(104, 119, 114);
-      pdf.text("VALOR EM DÍVIDA", margin + 8, 166);
-      pdf.text("FATURAS EM ATRASO", margin + width / 2 + 5, 166);
-      pdf.setTextColor(27, 44, 40);
-      pdf.setFontSize(16);
-      pdf.text(
-        `${notice.debtAmount.toLocaleString("pt-MZ", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })} MT`,
-        margin + 8,
-        184
-      );
-      pdf.text(String(notice.overdueInvoiceCount), margin + width / 2 + 5, 184);
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(9);
-      pdf.setTextColor(104, 119, 114);
-      pdf.text(`Há faturas vencidas há ${notice.overdueDays} dia(s).`, margin, 210);
-      pdf.text(
-        "Este aviso não confirma o desligamento do serviço. Para informações, contacte a empresa.",
-        margin,
-        219
-      );
+        pdf.setFillColor(239, 247, 243);
+        pdf.setDrawColor(218, 228, 223);
+        pdf.roundedRect(margin, 154, width, 42, 3, 3, "FD");
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        pdf.setTextColor(104, 119, 114);
+        pdf.text("VALOR EM DÍVIDA", margin + 8, 166);
+        pdf.text("FATURAS EM ATRASO", margin + width / 2 + 5, 166);
+        pdf.setTextColor(27, 44, 40);
+        pdf.setFontSize(16);
+        pdf.text(
+          `${notice.debtAmount.toLocaleString("pt-MZ", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })} MT`,
+          margin + 8,
+          184
+        );
+        pdf.text(String(notice.overdueInvoiceCount), margin + width / 2 + 5, 184);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(9);
+        pdf.setTextColor(104, 119, 114);
+        pdf.text(`Há faturas vencidas há ${notice.overdueDays} dia(s).`, margin, 210);
+        pdf.text(
+          "Este aviso não confirma o desligamento do serviço. Para informações, contacte a empresa.",
+          margin,
+          219
+        );
+      }
       pdf.setDrawColor(218, 228, 223);
       pdf.line(margin, 270, pageWidth - margin, 270);
       pdf.setFontSize(8);
@@ -655,7 +716,8 @@ export default function ReportsPage() {
           <CardHeader>
             <CardTitle>Avisos de corte</CardTitle>
             <CardDescription>
-              Avisos gerados diariamente segundo os critérios da empresa. Imprima e marque como entregues após a entrega efectiva.
+              Avisos gerados pelos critérios de dívida e avisos informativos
+              importados do Excel. Os registos Excel não indicam dívida.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -672,6 +734,7 @@ export default function ReportsPage() {
                     <TableRow>
                       <TableHead>Cliente</TableHead>
                       <TableHead>Telefone</TableHead>
+                      <TableHead>Origem / mensagem</TableHead>
                       <TableHead>Faturas</TableHead>
                       <TableHead>Dias em atraso</TableHead>
                       <TableHead>Dívida (MT)</TableHead>
@@ -685,13 +748,31 @@ export default function ReportsPage() {
                       <TableRow key={notice.id}>
                         <TableCell className="font-medium">{notice.client.name}</TableCell>
                         <TableCell>{notice.client.phone}</TableCell>
-                        <TableCell>{notice.overdueInvoiceCount}</TableCell>
-                        <TableCell>{notice.overdueDays}</TableCell>
+                        <TableCell className="min-w-52">
+                          <Badge variant={notice.source === "EXCEL_IMPORT" ? "outline" : "secondary"}>
+                            {notice.source === "EXCEL_IMPORT" ? "Excel" : "Automático"}
+                          </Badge>
+                          {notice.message && (
+                            <div className="mt-1 text-sm">{notice.message}</div>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {notice.source === "EXCEL_IMPORT"
+                            ? "—"
+                            : notice.overdueInvoiceCount}
+                        </TableCell>
+                        <TableCell>
+                          {notice.source === "EXCEL_IMPORT"
+                            ? "—"
+                            : notice.overdueDays}
+                        </TableCell>
                         <TableCell className="font-semibold">
-                          {notice.debtAmount.toLocaleString("pt-MZ", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
+                          {notice.source === "EXCEL_IMPORT"
+                            ? "—"
+                            : notice.debtAmount.toLocaleString("pt-MZ", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
                         </TableCell>
                         <TableCell>{new Date(notice.createdAt).toLocaleDateString("pt-MZ")}</TableCell>
                         <TableCell>
@@ -724,6 +805,70 @@ export default function ReportsPage() {
                               Marcar entregue
                             </Button>
                           )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : activeReport === "cutOrders" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Ordens de corte</CardTitle>
+            <CardDescription>
+              Registos operacionais importados das observações do Excel. Não
+              criam facturas nem representam, por si só, uma dívida.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <div className="py-8 text-center text-neutral-medium">
+                A carregar ordens de corte...
+              </div>
+            ) : cutOrders.length === 0 ? (
+              <div className="py-8 text-center text-neutral-medium">
+                Ainda não existem ordens de corte importadas.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Cliente</TableHead>
+                      <TableHead>Telefone</TableHead>
+                      <TableHead>Contador</TableHead>
+                      <TableHead>Mensagem do Excel</TableHead>
+                      <TableHead>Registado</TableHead>
+                      <TableHead>Estado</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {cutOrders.map((order) => (
+                      <TableRow key={order.id}>
+                        <TableCell className="font-medium">
+                          {order.client.name}
+                        </TableCell>
+                        <TableCell>{order.client.phone}</TableCell>
+                        <TableCell>{order.meter.meterNumber}</TableCell>
+                        <TableCell className="min-w-56">{order.message}</TableCell>
+                        <TableCell>
+                          {new Date(order.createdAt).toLocaleDateString("pt-MZ")}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              order.status === "PENDING" ? "destructive" : "outline"
+                            }
+                          >
+                            {order.status === "PENDING"
+                              ? "Pendente"
+                              : order.status === "COMPLETED"
+                                ? "Concluída"
+                                : "Cancelada"}
+                          </Badge>
                         </TableCell>
                       </TableRow>
                     ))}

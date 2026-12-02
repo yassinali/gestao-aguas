@@ -20,6 +20,7 @@ import { AlertCircle, Check, FileSpreadsheet, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 type Zone = "A" | "B";
+type ReadingMode = "REGULAR" | "INITIAL" | "NO_READING";
 type EditableField =
   | "zone"
   | "meterNumber"
@@ -35,6 +36,9 @@ interface ImportPreviewRow {
   clientName: string;
   previousReading: string;
   currentReading: string;
+  readingMode: ReadingMode;
+  excelSituation: string;
+  excelObservation: string;
   validationError: string | null;
 }
 
@@ -48,12 +52,16 @@ function parseReading(value: string) {
 function getRowError(row: ImportPreviewRow, rows: ImportPreviewRow[]) {
   if (!row.meterNumber.trim()) return "Indique o código/número do contador.";
   if (!row.clientName.trim()) return "Indique o nome do cliente.";
-  const previousReading = parseReading(row.previousReading);
-  const currentReading = parseReading(row.currentReading);
-  if (previousReading === null) return "Indique uma leitura anterior válida.";
-  if (currentReading === null) return "Indique uma leitura actual válida.";
-  if (currentReading < previousReading) {
-    return "A leitura actual não pode ser inferior à leitura anterior.";
+  if (row.readingMode !== "NO_READING") {
+    const currentReading = parseReading(row.currentReading);
+    if (currentReading === null) return "Indique uma leitura actual válida.";
+    if (row.readingMode === "REGULAR") {
+      const previousReading = parseReading(row.previousReading);
+      if (previousReading === null) return "Indique uma leitura anterior válida.";
+      if (currentReading < previousReading) {
+        return "A leitura actual é inferior à anterior. Marque como sem leitura ou corrija os valores.";
+      }
+    }
   }
 
   const duplicateMeter = rows.some(
@@ -75,9 +83,10 @@ function getRowError(row: ImportPreviewRow, rows: ImportPreviewRow[]) {
 
 function canClearValidationError(
   errorMessage: string | null,
-  field: EditableField,
+  field: EditableField | "readingMode",
 ) {
   const error = errorMessage?.toLocaleLowerCase() ?? "";
+  if (field === "readingMode") return error.includes("leitura");
   if (field === "previousReading" || field === "currentReading") {
     return error.includes("leitura") || error.includes("tipo de leitura");
   }
@@ -88,6 +97,31 @@ function canClearValidationError(
     return error.includes("cliente") || error.includes("nome");
   }
   return false;
+}
+
+function getRowWarning(row: ImportPreviewRow) {
+  if (row.readingMode === "INITIAL") {
+    return "Primeira leitura: será guardada como valor-base, sem leitura anterior.";
+  }
+  if (row.readingMode !== "NO_READING") return null;
+
+  const previousReading = parseReading(row.previousReading);
+  const currentReading = parseReading(row.currentReading);
+  if (
+    previousReading !== null &&
+    currentReading !== null &&
+    currentReading < previousReading
+  ) {
+    return "A leitura actual é inferior à anterior. O cliente e o contador serão gravados, sem criar uma leitura.";
+  }
+  if (row.currentReading.trim()) {
+    return "Marcada como sem leitura. O valor actual será guardado nas notas, sem criar uma leitura.";
+  }
+  return "Sem leitura actual. O cliente e o contador serão gravados, sem criar uma leitura.";
+}
+
+function isReadingMode(value: string): value is ReadingMode {
+  return value === "REGULAR" || value === "INITIAL" || value === "NO_READING";
 }
 
 export default function ClientImportPage() {
@@ -131,7 +165,15 @@ export default function ClientImportPage() {
       if (invalidRows) {
         toast.error(`${invalidRows} contador(es) precisam de correcção antes de importar.`);
       } else {
-        toast.success(`${data.rows.length} contadores prontos para revisão.`);
+        const noReadingCount = data.rows.filter(
+          (row: ImportPreviewRow) => row.readingMode === "NO_READING",
+        ).length;
+        const initialCount = data.rows.filter(
+          (row: ImportPreviewRow) => row.readingMode === "INITIAL",
+        ).length;
+        toast.success(
+          `${data.rows.length} contadores prontos; ${noReadingCount} sem leitura e ${initialCount} primeira(s) leitura(s).`,
+        );
       }
     } catch (error) {
       toast.error(
@@ -158,6 +200,28 @@ export default function ClientImportPage() {
     );
   };
 
+  const updateReadingMode = (rowKey: string, value: string) => {
+    if (!isReadingMode(value)) return;
+    setPreviewRows((rows) =>
+      rows?.map((row) =>
+        row.rowKey === rowKey
+          ? {
+              ...row,
+              readingMode: value,
+              previousReading:
+                value === "INITIAL" ? "" : row.previousReading,
+              validationError: canClearValidationError(
+                row.validationError,
+                "readingMode",
+              )
+                ? null
+                : row.validationError,
+            }
+          : row,
+      ) ?? null,
+    );
+  };
+
   const handleConfirm = async () => {
     if (!previewRows || !canConfirm) return;
     setIsImporting(true);
@@ -175,6 +239,9 @@ export default function ClientImportPage() {
               clientName,
               previousReading,
               currentReading,
+              readingMode,
+              excelSituation,
+              excelObservation,
             }) => ({
               rowKey,
               rowNumber,
@@ -183,6 +250,9 @@ export default function ClientImportPage() {
               clientName,
               previousReading,
               currentReading,
+              readingMode,
+              excelSituation,
+              excelObservation,
             }),
           ),
         }),
@@ -210,7 +280,7 @@ export default function ClientImportPage() {
       }
 
       toast.success(
-        `${data.clientsCreated} clientes e ${data.created} contadores registados com as leituras de Novembro. Nenhuma factura foi criada.`,
+        `${data.clientsCreated} clientes e ${data.created} contadores registados; ${data.readingsCreated} leituras gravadas, ${data.rowsWithoutReading} sem leitura, ${data.cutOrdersCreated} ordens e ${data.cutNoticesCreated} avisos de corte importados. Nenhuma factura foi criada.`,
       );
       setPreviewRows(null);
       setSelectedFile(null);
@@ -249,7 +319,8 @@ export default function ClientImportPage() {
           <CardDescription>
             Serão usadas as folhas “Novembro Zona A” e “Novembro Zona B”. O
             código será o número do contador; clientes novos ficam sem email,
-            telefone e morada até completar esses dados.
+            telefone e morada até completar esses dados. As mensagens do Excel
+            aparecem no preview, incluindo avisos e ordens de corte.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -281,8 +352,9 @@ export default function ClientImportPage() {
           <CardHeader>
             <CardTitle>Rever e corrigir antes de registar</CardTitle>
             <CardDescription>
-              Edite os campos directamente na tabela. A confirmação cria os
-              clientes, contadores e leituras; não cria facturas.
+              Edite os campos directamente na tabela. Linhas sem leitura actual
+              continuam a guardar o cliente e o contador, mas não criam leitura
+              nem factura.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -290,8 +362,9 @@ export default function ClientImportPage() {
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>
-                  Corrija os campos indicados. Contadores duplicados ou leituras
-                  inválidas impedem a importação.
+                  Corrija os erros bloqueantes. Avisos de leitura ausente ou
+                  inferior à anterior ficam visíveis, mas não impedem gravar os
+                  dados do cliente e do contador.
                 </AlertDescription>
               </Alert>
             )}
@@ -305,7 +378,9 @@ export default function ClientImportPage() {
                     <TableHead>Nº do contador (código)</TableHead>
                     <TableHead>Leitura anterior</TableHead>
                     <TableHead>Leitura actual</TableHead>
+                    <TableHead>Tratamento da leitura</TableHead>
                     <TableHead>Consumo</TableHead>
+                    <TableHead>Situação / observação do Excel</TableHead>
                     <TableHead>Validação</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -314,8 +389,18 @@ export default function ClientImportPage() {
                     const error = rowErrors[index];
                     const previous = parseReading(row.previousReading);
                     const current = parseReading(row.currentReading);
+                    const warning = getRowWarning(row);
                     return (
-                      <TableRow key={row.rowKey} className={error ? "bg-red-50" : ""}>
+                      <TableRow
+                        key={row.rowKey}
+                        className={
+                          error
+                            ? "bg-red-50"
+                            : row.readingMode === "NO_READING"
+                              ? "bg-amber-50"
+                              : ""
+                        }
+                      >
                         <TableCell>{row.rowNumber}</TableCell>
                         <TableCell>
                           <select
@@ -355,6 +440,7 @@ export default function ClientImportPage() {
                             aria-label={`Leitura anterior da linha ${row.rowNumber}`}
                             inputMode="decimal"
                             value={row.previousReading}
+                            disabled={row.readingMode === "INITIAL"}
                             onChange={(event) =>
                               updateRow(row.rowKey, "previousReading", event.target.value)
                             }
@@ -373,13 +459,48 @@ export default function ClientImportPage() {
                           />
                         </TableCell>
                         <TableCell>
-                          {previous !== null && current !== null && current >= previous
+                          <select
+                            aria-label={`Tratamento da leitura da linha ${row.rowNumber}`}
+                            value={row.readingMode}
+                            onChange={(event) =>
+                              updateReadingMode(row.rowKey, event.target.value)
+                            }
+                            className="h-9 min-w-40 rounded-md border border-input bg-background px-2 text-sm"
+                          >
+                            <option value="REGULAR">Leitura normal</option>
+                            <option value="INITIAL">Primeira leitura</option>
+                            <option value="NO_READING">Sem leitura</option>
+                          </select>
+                        </TableCell>
+                        <TableCell>
+                          {row.readingMode === "INITIAL"
+                            ? "—"
+                            : previous !== null && current !== null && current >= previous
                             ? (current - previous).toLocaleString("pt-MZ")
                             : "—"}
+                        </TableCell>
+                        <TableCell className="min-w-56">
+                          {row.excelSituation && (
+                            <div>
+                              <span className="font-medium">Situação: </span>
+                              {row.excelSituation}
+                            </div>
+                          )}
+                          {row.excelObservation && (
+                            <div className="text-red-700">
+                              <span className="font-medium">Observação: </span>
+                              {row.excelObservation}
+                            </div>
+                          )}
+                          {!row.excelSituation && !row.excelObservation && "—"}
                         </TableCell>
                         <TableCell>
                           {error ? (
                             <span className="text-sm font-medium text-red-700">{error}</span>
+                          ) : warning ? (
+                            <span className="text-sm font-medium text-red-700">
+                              {warning}
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-sm text-green-700">
                               <Check className="h-4 w-4" />

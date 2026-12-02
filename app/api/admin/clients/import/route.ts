@@ -17,6 +17,7 @@ const REQUIRED_SHEETS = ["Novembro Zona A", "Novembro Zona B"] as const;
 
 type Zone = "A" | "B";
 type ReadingKind = "previousReading" | "currentReading";
+type ReadingMode = "REGULAR" | "INITIAL" | "NO_READING";
 
 interface ImportRow {
   rowKey: string;
@@ -26,6 +27,9 @@ interface ImportRow {
   clientName: string;
   previousReading: string;
   currentReading: string;
+  readingMode: ReadingMode;
+  excelSituation: string;
+  excelObservation: string;
   validationError: string | null;
 }
 
@@ -37,6 +41,9 @@ interface SubmittedRow {
   clientName: string;
   previousReading: string;
   currentReading: string;
+  readingMode: ReadingMode;
+  excelSituation: string;
+  excelObservation: string;
 }
 
 function normalizeText(value: string) {
@@ -67,7 +74,39 @@ function getCellText(cell: ExcelJS.Cell) {
   if (value && typeof value === "object" && "richText" in value) {
     return value.richText.map((item) => item.text).join("").trim();
   }
+  if (value && typeof value === "object" && "text" in value && typeof value.text === "string") {
+    return value.text.trim();
+  }
   return "";
+}
+
+function addUniqueMessage(messages: string[], value: string) {
+  const message = value.trim();
+  if (message && !messages.includes(message)) messages.push(message);
+}
+
+function isInitialReadingMessage(value: string) {
+  return /primeit|primeir|inicial/.test(normalizeText(value));
+}
+
+function getCutMessageType(value: string) {
+  const normalized = normalizeText(value);
+  return {
+    notice: /aviso.{0,12}corte/.test(normalized),
+    order:
+      /ordem.{0,12}corte|corte.{0,12}imediato|pediu.{0,12}para.{0,12}cortar|pedido.{0,12}de.{0,12}corte/.test(
+        normalized,
+      ),
+  };
+}
+
+function getReadingKind(label: string): ReadingKind | null {
+  const normalized = normalizeText(label);
+  if (/anter|ante|amte|amter|ant/.test(normalized)) return "previousReading";
+  if (/actual|atual/.test(normalized) || normalized === "leitura") {
+    return "currentReading";
+  }
+  return null;
 }
 
 function getZoneFromSheetName(name: string): Zone | null {
@@ -91,6 +130,9 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
       validationError: string | null;
       seenPrevious: boolean;
       seenCurrent: boolean;
+      isInitialReading: boolean;
+      excelSituations: string[];
+      excelObservations: string[];
     }
   >();
 
@@ -109,16 +151,11 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
     const meterNumber = getCellText(row.getCell(2));
     const clientName = getCellText(row.getCell(3));
     const readingLabel = normalizeText(getCellText(row.getCell(5)));
+    const excelSituation = getCellText(row.getCell(10));
+    const excelObservation = getCellText(row.getCell(12));
     if (!meterNumber && !clientName && !readingLabel) return;
 
-    const kind: ReadingKind | null =
-      readingLabel.includes("anter") ||
-      readingLabel.includes("ant") ||
-      readingLabel.includes("amt")
-      ? "previousReading"
-      : readingLabel.includes("actual") || readingLabel.includes("atual")
-        ? "currentReading"
-        : null;
+    const kind = getReadingKind(readingLabel);
     const groupingKey = meterNumber
       ? `${zone}:${normalizeText(meterNumber)}:${normalizeText(clientName)}`
       : `${zone}:missing:${normalizeText(clientName) || rowNumber}`;
@@ -136,11 +173,25 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
         validationError: null,
         seenPrevious: false,
         seenCurrent: false,
+        isInitialReading: false,
+        excelSituations: [],
+        excelObservations: [],
       };
       records.set(groupingKey, record);
     }
 
+    addUniqueMessage(record.excelSituations, excelSituation);
+    addUniqueMessage(record.excelObservations, excelObservation);
+    if (isInitialReadingMessage(`${excelSituation} ${excelObservation}`)) {
+      record.isInitialReading = true;
+    }
+
     if (!kind) {
+      if (readingLabel === "leitura" && getReadingText(row.getCell(6).value)) {
+        record.currentReading = getReadingText(row.getCell(6).value);
+        record.seenCurrent = true;
+        return;
+      }
       record.validationError = "Tipo de leitura não reconhecido na folha Excel.";
       return;
     }
@@ -163,11 +214,28 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
     let validationError = record.validationError;
     if (!record.meterNumber) validationError ??= "Falta o código/número do contador.";
     if (!record.clientName) validationError ??= "Falta o nome do cliente.";
-    if (!record.seenPrevious || !record.previousReading) {
-      validationError ??= "Indique a leitura anterior.";
-    }
+
+    const previousReading = record.isInitialReading ? "" : record.previousReading;
+    const currentValue = parseDecimal(record.currentReading);
+    const previousValue = parseDecimal(previousReading);
+    let readingMode: ReadingMode = record.isInitialReading
+      ? "INITIAL"
+      : "REGULAR";
     if (!record.seenCurrent || !record.currentReading) {
-      validationError ??= "Indique a leitura actual.";
+      readingMode = "NO_READING";
+    } else if (
+      !record.isInitialReading &&
+      currentValue &&
+      previousValue &&
+      currentValue.lt(previousValue)
+    ) {
+      readingMode = "NO_READING";
+    } else if (
+      !record.isInitialReading &&
+      (!record.seenPrevious || !record.previousReading)
+    ) {
+      validationError ??=
+        "Falta a leitura anterior. Marque como primeira leitura se não existir uma leitura anterior.";
     }
 
     return {
@@ -176,8 +244,11 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
       zone: record.zone,
       meterNumber: record.meterNumber,
       clientName: record.clientName,
-      previousReading: record.previousReading,
+      previousReading,
       currentReading: record.currentReading,
+      readingMode,
+      excelSituation: record.excelSituations.join(" | "),
+      excelObservation: record.excelObservations.join(" | "),
       validationError,
     };
   });
@@ -190,8 +261,27 @@ function parseDecimal(value: string): Prisma.Decimal | null {
   return decimal.isFinite() && decimal.gte(0) ? decimal : null;
 }
 
+function getImportNotes(row: SubmittedRow) {
+  const notes = [
+    `Importação de Novembro 2026 - Zona ${row.zone}.`,
+    row.excelSituation ? `Situação no Excel: ${row.excelSituation}.` : "",
+    row.excelObservation ? `Observação do Excel: ${row.excelObservation}.` : "",
+    row.readingMode === "INITIAL"
+      ? "Primeira leitura; valor guardado como base, sem consumo facturável."
+      : "",
+    row.readingMode === "NO_READING"
+      ? `Sem leitura actual; valores do Excel: anterior “${row.previousReading || "—"}”, actual “${row.currentReading || "—"}”.`
+      : "",
+  ].filter(Boolean);
+  return notes.join(" ").slice(0, 2000);
+}
+
 function isZone(value: unknown): value is Zone {
   return value === "A" || value === "B";
+}
+
+function isReadingMode(value: unknown): value is ReadingMode {
+  return value === "REGULAR" || value === "INITIAL" || value === "NO_READING";
 }
 
 function normalizeSubmittedRows(value: unknown): SubmittedRow[] | null {
@@ -209,7 +299,10 @@ function normalizeSubmittedRows(value: unknown): SubmittedRow[] | null {
       !("meterNumber" in item) ||
       !("clientName" in item) ||
       !("previousReading" in item) ||
-      !("currentReading" in item)
+      !("currentReading" in item) ||
+      !("readingMode" in item) ||
+      !("excelSituation" in item) ||
+      !("excelObservation" in item)
     ) {
       return null;
     }
@@ -220,7 +313,12 @@ function normalizeSubmittedRows(value: unknown): SubmittedRow[] | null {
       typeof row.meterNumber !== "string" ||
       typeof row.clientName !== "string" ||
       typeof row.previousReading !== "string" ||
-      typeof row.currentReading !== "string"
+      typeof row.currentReading !== "string" ||
+      !isReadingMode(row.readingMode) ||
+      typeof row.excelSituation !== "string" ||
+      typeof row.excelObservation !== "string" ||
+      row.excelSituation.length > 1000 ||
+      row.excelObservation.length > 1000
     ) {
       return null;
     }
@@ -232,6 +330,9 @@ function normalizeSubmittedRows(value: unknown): SubmittedRow[] | null {
       clientName: row.clientName.trim(),
       previousReading: row.previousReading.trim(),
       currentReading: row.currentReading.trim(),
+      readingMode: row.readingMode,
+      excelSituation: row.excelSituation.trim(),
+      excelObservation: row.excelObservation.trim(),
     });
   }
   return rows;
@@ -247,12 +348,28 @@ async function validateRows(rows: SubmittedRow[], companyId: string) {
     if (!row.clientName) errors.set(row.rowKey, "Indique o nome do cliente.");
     if (row.clientName.length > 200) errors.set(row.rowKey, "O nome do cliente excede 200 caracteres.");
 
-    const previousReading = parseDecimal(row.previousReading);
-    const currentReading = parseDecimal(row.currentReading);
-    if (!previousReading) errors.set(row.rowKey, "A leitura anterior deve ser um número igual ou superior a zero.");
-    if (!currentReading) errors.set(row.rowKey, "A leitura actual deve ser um número igual ou superior a zero.");
-    if (previousReading && currentReading && currentReading.lt(previousReading)) {
-      errors.set(row.rowKey, "A leitura actual não pode ser inferior à leitura anterior.");
+    if (row.readingMode !== "NO_READING") {
+      const currentReading = parseDecimal(row.currentReading);
+      if (!currentReading) {
+        errors.set(row.rowKey, "A leitura actual deve ser um número igual ou superior a zero.");
+      }
+
+      if (row.readingMode === "REGULAR") {
+        const previousReading = parseDecimal(row.previousReading);
+        if (!previousReading) {
+          errors.set(row.rowKey, "A leitura anterior deve ser um número igual ou superior a zero.");
+        }
+        if (
+          previousReading &&
+          currentReading &&
+          currentReading.lt(previousReading)
+        ) {
+          errors.set(
+            row.rowKey,
+            "A leitura actual é inferior à anterior. Marque a linha como “Sem leitura” ou corrija os valores.",
+          );
+        }
+      }
     }
 
     if (meterKey) {
@@ -481,7 +598,12 @@ export async function POST(request: Request) {
         }
 
         const clientRecords = new Map<string, { clientId: string; contractId: string }>();
+        const importedNotices = new Map<string, { id: string; message: string }>();
         let clientsCreated = 0;
+        let readingsCreated = 0;
+        let initialReadings = 0;
+        let rowsWithoutReading = 0;
+        let cutOrdersCreated = 0;
         for (const row of rows) {
           const nameKey = normalizeText(row.clientName);
           let clientRecord = clientRecords.get(nameKey);
@@ -533,7 +655,14 @@ export async function POST(request: Request) {
 
           const previousReading = parseDecimal(row.previousReading);
           const reading = parseDecimal(row.currentReading);
-          if (!previousReading || !reading) throw new Error("INVALID_READING_VALUE");
+          const noReading = row.readingMode === "NO_READING";
+          const initialReading = row.readingMode === "INITIAL";
+          if (!noReading && !reading) throw new Error("INVALID_READING_VALUE");
+          if (!noReading && !initialReading && !previousReading) {
+            throw new Error("INVALID_READING_VALUE");
+          }
+          const meterReading = reading ?? previousReading ?? new Prisma.Decimal(0);
+          const notes = getImportNotes(row);
           const meter = await transaction.meter.create({
             data: {
               companyId,
@@ -543,27 +672,111 @@ export async function POST(request: Request) {
               zone: row.zone,
               status: "ACTIVE",
               installationDate: range.start,
-              lastReading: reading,
-              lastReadingDate: range.lastMoment,
+              lastReading: noReading
+                ? previousReading ?? new Prisma.Decimal(0)
+                : meterReading,
+              lastReadingDate: noReading ? null : range.lastMoment,
               isCurrentMeter: true,
+              notes,
             },
             select: { id: true },
           });
-          await transaction.meterReading.create({
-            data: {
-              companyId,
-              meterId: meter.id,
-              contractId: clientRecord.contractId,
-              reading,
-              previousReading,
-              consumption: reading.minus(previousReading),
-              readingDate: range.lastMoment,
-              recordedById: session.user.id,
-              notes: `Importação de Novembro 2026 - Zona ${row.zone}.`,
-            },
-          });
+
+          if (noReading) {
+            rowsWithoutReading += 1;
+          } else {
+            const currentValue = reading;
+            const previousValue = initialReading
+              ? new Prisma.Decimal(0)
+              : previousReading;
+            if (!currentValue || !previousValue) {
+              throw new Error("INVALID_READING_VALUE");
+            }
+            await transaction.meterReading.create({
+              data: {
+                companyId,
+                meterId: meter.id,
+                contractId: clientRecord.contractId,
+                reading: currentValue,
+                previousReading: previousValue,
+                consumption: initialReading
+                  ? new Prisma.Decimal(0)
+                  : currentValue.minus(previousValue),
+                readingDate: range.lastMoment,
+                recordedById: session.user.id,
+                notes,
+                isInitialReading: initialReading,
+              },
+            });
+            readingsCreated += 1;
+            if (initialReading) initialReadings += 1;
+          }
+
+          const cutText = [row.excelSituation, row.excelObservation]
+            .filter(Boolean)
+            .join(" | ");
+          const cutTypes = getCutMessageType(cutText);
+          const cutMessage = row.excelObservation || row.excelSituation;
+          const cycleKey = `EXCEL_IMPORT:${MONTH}`;
+          if (cutTypes.order && cutMessage) {
+            await transaction.cutOrder.create({
+              data: {
+                companyId,
+                clientId: clientRecord.clientId,
+                meterId: meter.id,
+                cycleKey,
+                message: cutMessage.slice(0, 2000),
+              },
+            });
+            cutOrdersCreated += 1;
+          }
+          if (cutTypes.notice && cutMessage) {
+            const existing = importedNotices.get(clientRecord.clientId);
+            const nextMessage = existing
+              ? [existing.message, cutMessage]
+                  .filter((message, index, messages) => messages.indexOf(message) === index)
+                  .join(" | ")
+                  .slice(0, 2000)
+              : cutMessage.slice(0, 2000);
+            if (existing) {
+              await transaction.cutNotice.update({
+                where: { id: existing.id },
+                data: { message: nextMessage },
+              });
+              importedNotices.set(clientRecord.clientId, {
+                id: existing.id,
+                message: nextMessage,
+              });
+            } else {
+              const notice = await transaction.cutNotice.create({
+                data: {
+                  companyId,
+                  clientId: clientRecord.clientId,
+                  cycleKey,
+                  source: "EXCEL_IMPORT",
+                  message: nextMessage,
+                  debtAmount: new Prisma.Decimal(0),
+                  overdueInvoiceCount: 0,
+                  overdueDays: 0,
+                },
+                select: { id: true },
+              });
+              importedNotices.set(clientRecord.clientId, {
+                id: notice.id,
+                message: nextMessage,
+              });
+            }
+          }
         }
-        return { meterCount: rows.length, clientsCreated };
+        return {
+          meterCount: rows.length,
+          clientsCreated,
+          readingsCreated,
+          initialReadings,
+          rowsWithoutReading,
+          cutOrdersCreated,
+          cutNoticesCreated: importedNotices.size,
+        };
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -575,6 +788,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       created: created.meterCount,
       clientsCreated: created.clientsCreated,
+      readingsCreated: created.readingsCreated,
+      initialReadings: created.initialReadings,
+      rowsWithoutReading: created.rowsWithoutReading,
+      cutOrdersCreated: created.cutOrdersCreated,
+      cutNoticesCreated: created.cutNoticesCreated,
       month: MONTH,
       message: "Clientes, contadores e leituras registados. Nenhuma factura foi criada.",
     });

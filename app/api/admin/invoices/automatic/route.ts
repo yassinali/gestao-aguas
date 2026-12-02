@@ -49,6 +49,7 @@ async function getMonthlyCandidates(companyId: string, month: string) {
             reading: true,
             previousReading: true,
             consumption: true,
+            isInitialReading: true,
           },
         },
       },
@@ -82,11 +83,17 @@ async function getMonthlyCandidates(companyId: string, month: string) {
   ]);
 
   const readingsToInvoice = meters.filter(
-    (meter) => meter.readings.length > 0 && !invoicedMeterIds.has(meter.id),
+    (meter) =>
+      meter.readings.length > 0 &&
+      !meter.readings[0].isInitialReading &&
+      !invoicedMeterIds.has(meter.id),
   );
   const metersWithoutReadings = meters.filter(
     (meter) => meter.readings.length === 0 && !invoicedMeterIds.has(meter.id),
   );
+  const initialReadingsSkipped = meters.filter(
+    (meter) => meter.readings[0]?.isInitialReading,
+  ).length;
 
   return {
     range,
@@ -94,8 +101,16 @@ async function getMonthlyCandidates(companyId: string, month: string) {
     meters,
     readingsToInvoice,
     metersWithoutReadings,
-    readingsAvailable: meters.filter((meter) => meter.readings.length > 0).length,
-    alreadyInvoiced: meters.length - readingsToInvoice.length - metersWithoutReadings.length,
+    readingsAvailable: meters.filter(
+      (meter) =>
+        meter.readings.length > 0 && !meter.readings[0].isInitialReading,
+    ).length,
+    initialReadingsSkipped,
+    alreadyInvoiced:
+      meters.length -
+      readingsToInvoice.length -
+      metersWithoutReadings.length -
+      initialReadingsSkipped,
   };
 }
 
@@ -126,6 +141,7 @@ export async function GET(request: Request) {
       readingsAvailable: result.readingsAvailable,
       readingsToInvoice: result.readingsToInvoice.length,
       metersWithoutReadings: result.metersWithoutReadings.length,
+      initialReadingsSkipped: result.initialReadingsSkipped,
       alreadyInvoiced: result.alreadyInvoiced,
     });
   } catch (error) {

@@ -173,6 +173,7 @@ model Company {
 
   contracts  Contract[]
   cutNotices CutNotice[]
+  cutOrders  CutOrder[]
 
   @@index([referredByCompanyId])
   @@index([contactInvalidSince])
@@ -201,6 +202,7 @@ model Client {
   // Relations
   contracts  Contract[]
   cutNotices CutNotice[]
+  cutOrders  CutOrder[]
   invoices   Invoice[]
   payments   Payment[]
   readings   MeterReading[]
@@ -280,8 +282,9 @@ model Meter {
   notes             String?
 
   // Relations
-  readings MeterReading[]
-  invoices Invoice[]      @relation("InvoiceMeter")
+  readings  MeterReading[]
+  invoices  Invoice[]      @relation("InvoiceMeter")
+  cutOrders CutOrder[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -328,7 +331,8 @@ model MeterReading {
   recordedById String
   recordedBy   User   @relation("RecordedBy", fields: [recordedById], references: [id])
 
-  notes String?
+  notes            String?
+  isInitialReading Boolean @default(false)
 
   createdAt DateTime @default(now())
   clients   Client[]
@@ -403,6 +407,11 @@ enum CutNoticeStatus {
   RESOLVED
 }
 
+enum CutNoticeSource {
+  AUTOMATIC
+  EXCEL_IMPORT
+}
+
 model CutNotice {
   id                  String          @id @default(cuid())
   companyId           String
@@ -410,6 +419,8 @@ model CutNotice {
   clientId            String
   client              Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
   cycleKey            String
+  source              CutNoticeSource @default(AUTOMATIC)
+  message             String?
   debtAmount          Decimal         @db.Decimal(12, 2)
   overdueInvoiceCount Int
   overdueDays         Int
@@ -420,6 +431,31 @@ model CutNotice {
   updatedAt           DateTime        @updatedAt
 
   @@unique([companyId, clientId, cycleKey])
+  @@index([companyId, status, createdAt])
+  @@index([clientId, status])
+}
+
+enum CutOrderStatus {
+  PENDING
+  COMPLETED
+  CANCELED
+}
+
+model CutOrder {
+  id        String         @id @default(cuid())
+  companyId String
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId  String
+  client    Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  meterId   String
+  meter     Meter          @relation(fields: [meterId], references: [id], onDelete: Cascade)
+  cycleKey  String
+  message   String
+  status    CutOrderStatus @default(PENDING)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([companyId, meterId, cycleKey])
   @@index([companyId, status, createdAt])
   @@index([clientId, status])
 }

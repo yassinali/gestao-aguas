@@ -113,6 +113,12 @@ export async function POST(request: Request) {
     if (reading.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized - reading not in your company" }, { status: 403 })
     }
+    if (reading.isInitialReading) {
+      return NextResponse.json(
+        { error: "Uma primeira leitura é apenas um valor-base e não pode gerar factura." },
+        { status: 409 },
+      )
+    }
 
     // Check if invoice already exists for this reading
     const existingInvoice = await prisma.invoice.findFirst({

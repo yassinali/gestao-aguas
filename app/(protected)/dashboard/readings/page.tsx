@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Select,
   SelectContent,
@@ -95,7 +96,9 @@ interface ReadingHistoryRow {
   previousReading: string;
   reading: string;
   consumption: string;
+  isInitialReading: boolean;
   notes: string | null;
+  lockedByInvoice: boolean;
   meter: { id: string; meterNumber: string };
   contract: {
     contractNumber: number;
@@ -707,8 +710,8 @@ export default function MeterReadingsPage() {
           <CardTitle>Histórico e correcção de leituras</CardTitle>
           <CardDescription>
             Pesquise por cliente, contacto, contrato ou contador. Edite a
-            leitura directamente na grelha; os valores posteriores e as
-            facturas sem pagamentos serão recalculados.
+            leitura directamente na grelha. Leituras com factura emitida ficam
+            bloqueadas; as primeiras leituras são apenas valores-base.
           </CardDescription>
           <form
             onSubmit={handleHistorySearch}
@@ -785,7 +788,7 @@ export default function MeterReadingsPage() {
                   {historyRows.map((row) => {
                     const isEditing = editingReadingId === row.id;
                     const isSaving = savingReadingId === row.id;
-                    const hasInvoice = row.invoices.some(
+                    const hasInvoice = row.lockedByInvoice || row.invoices.some(
                       (invoice) =>
                         !invoice.isEstimated && invoice.status !== "CANCELED",
                     );
@@ -793,7 +796,9 @@ export default function MeterReadingsPage() {
                       editingReadingValue.trim().replace(",", "."),
                     );
                     const displayedConsumption =
-                      isEditing && Number.isFinite(draftValue)
+                      row.isInitialReading
+                        ? null
+                        : isEditing && Number.isFinite(draftValue)
                         ? draftValue - Number(row.previousReading)
                         : Number(row.consumption);
 
@@ -813,13 +818,15 @@ export default function MeterReadingsPage() {
                         <TableCell>{row.contract.contractNumber}</TableCell>
                         <TableCell>{row.meter.meterNumber}</TableCell>
                         <TableCell>
-                          {Number(row.previousReading).toLocaleString("pt-MZ")}
+                          {row.isInitialReading
+                            ? "— (primeira leitura)"
+                            : Number(row.previousReading).toLocaleString("pt-MZ")}
                         </TableCell>
                         <TableCell className="min-w-36">
                           {isEditing ? (
                             <Input
                               type="number"
-                              min={row.previousReading}
+                              min={row.isInitialReading ? 0 : row.previousReading}
                               step="0.001"
                               value={editingReadingValue}
                               onChange={(event) =>
@@ -840,7 +847,8 @@ export default function MeterReadingsPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {Number.isFinite(displayedConsumption)
+                          {displayedConsumption !== null &&
+                          Number.isFinite(displayedConsumption)
                             ? displayedConsumption.toLocaleString("pt-MZ")
                             : "-"}
                         </TableCell>
@@ -926,20 +934,38 @@ export default function MeterReadingsPage() {
                                 </Button>
                               </div>
                             ) : (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => startEditingReading(row)}
-                                disabled={Boolean(savingReadingId) || hasInvoice}
-                                title={
-                                  hasInvoice
-                                    ? "Esta leitura já foi facturada e não pode ser corrigida."
-                                    : "Editar leitura"
-                                }
-                              >
-                                <Pencil className="mr-1 h-4 w-4" />
-                                Editar
-                              </Button>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span
+                                    tabIndex={hasInvoice ? 0 : -1}
+                                    className={
+                                      hasInvoice
+                                        ? "inline-flex cursor-not-allowed"
+                                        : "inline-flex"
+                                    }
+                                  >
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => startEditingReading(row)}
+                                      disabled={Boolean(savingReadingId) || hasInvoice}
+                                      className={
+                                        hasInvoice ? "cursor-not-allowed" : ""
+                                      }
+                                    >
+                                      <Pencil className="mr-1 h-4 w-4" />
+                                      Editar
+                                    </Button>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {hasInvoice
+                                    ? row.invoices.length > 0
+                                      ? "Esta leitura já foi facturada e não pode ser corrigida."
+                                      : "Existe uma factura emitida para este contador; não é possível associá-la com segurança a esta leitura."
+                                    : "Editar leitura"}
+                                </TooltipContent>
+                              </Tooltip>
                             ))}
                         </TableCell>
                       </TableRow>

@@ -157,6 +157,7 @@ export async function GET(request: Request) {
             companyId,
             meterId: { in: meterIds },
             isEstimated: false,
+            status: { not: "CANCELED" },
           },
           orderBy: { issuanceDate: "asc" },
           select: {
@@ -179,9 +180,21 @@ export async function GET(request: Request) {
 
     const readingsWithInvoices = readings.map((reading) => ({
       ...reading,
+      lockedByInvoice:
+        !reading.isInitialReading &&
+        invoices.some(
+          (invoice) =>
+            invoice.meterId === reading.meterId &&
+            invoice.issuanceDate >= reading.readingDate &&
+            (invoice.previousReading.equals(reading.previousReading) &&
+              invoice.currentReading.equals(reading.reading) &&
+              invoice.consumption.equals(reading.consumption) ||
+              invoice.currentReading.equals(reading.reading)),
+        ),
       invoices: invoices
         .filter(
           (invoice) =>
+            !reading.isInitialReading &&
             invoice.meterId === reading.meterId &&
             invoice.issuanceDate >= reading.readingDate &&
             invoice.previousReading.equals(reading.previousReading) &&

@@ -215,6 +215,7 @@ export async function GET(request: Request) {
           previousReading: true,
           reading: true,
           consumption: true,
+          isInitialReading: true,
           meter: { select: { meterNumber: true } },
           contract: {
             select: {
@@ -231,9 +232,13 @@ export async function GET(request: Request) {
         client: reading.contract.client.name,
         contractNumber: reading.contract.contractNumber,
         meterNumber: reading.meter.meterNumber,
-        previousReading: Number(reading.previousReading),
+        previousReading: reading.isInitialReading
+          ? null
+          : Number(reading.previousReading),
         currentReading: Number(reading.reading),
-        consumption: Number(reading.consumption),
+        consumption: reading.isInitialReading
+          ? null
+          : Number(reading.consumption),
       }));
     } else {
       const clients = await prisma.client.findMany({

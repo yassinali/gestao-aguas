@@ -41,6 +41,7 @@ interface ClientReading {
   previousReading: number | string;
   reading: number | string;
   consumption: number | string;
+  isInitialReading: boolean;
   notes: string | null;
   recordedBy: { name: string };
 }
@@ -786,9 +787,17 @@ export default function ClientDetailsPage() {
                       <TableCell>{formatDate(reading.readingDate)}</TableCell>
                       <TableCell>{reading.contractNumber}</TableCell>
                       <TableCell>{reading.meterNumber}</TableCell>
-                      <TableCell>{Number(reading.previousReading).toLocaleString("pt-MZ")}</TableCell>
+                      <TableCell>
+                        {reading.isInitialReading
+                          ? "— (primeira leitura)"
+                          : Number(reading.previousReading).toLocaleString("pt-MZ")}
+                      </TableCell>
                       <TableCell>{Number(reading.reading).toLocaleString("pt-MZ")}</TableCell>
-                      <TableCell>{Number(reading.consumption).toLocaleString("pt-MZ")}</TableCell>
+                      <TableCell>
+                        {reading.isInitialReading
+                          ? "—"
+                          : Number(reading.consumption).toLocaleString("pt-MZ")}
+                      </TableCell>
                       <TableCell>{reading.recordedBy.name}</TableCell>
                       <TableCell>{reading.notes || "-"}</TableCell>
                     </TableRow>
