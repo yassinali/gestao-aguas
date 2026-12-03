@@ -56,8 +56,8 @@ interface Meter {
 
 interface ClientCutNotice {
   id: string;
-  source: "AUTOMATIC" | "EXCEL_IMPORT";
-  status: "PENDING" | "DELIVERED" | "RESOLVED";
+  source: "AUTOMATIC" | "EXCEL_IMPORT" | "MANUAL";
+  status: "PENDING" | "DELIVERED" | "RESOLVED" | "CANCELED";
   createdAt: string;
 }
 
@@ -106,13 +106,17 @@ function updateClientsUrl(tab: ClientsTab, page: number, search: string) {
 
 function getClientCutFlags(client: Client) {
   const hasCutNotice = client.cutNotices.some(
-    (notice) => notice.status !== "RESOLVED",
+    (notice) =>
+      notice.status !== "RESOLVED" && notice.status !== "CANCELED",
   );
   const hasCutOrder = client.cutOrders.some(
     (order) => order.status !== "CANCELED",
   );
   const hasAutomaticNotice = client.cutNotices.some(
-    (notice) => notice.source === "AUTOMATIC",
+    (notice) =>
+      notice.source === "AUTOMATIC" &&
+      notice.status !== "RESOLVED" &&
+      notice.status !== "CANCELED",
   );
   const hasConfirmedCut = client.contracts.some((contract) =>
     contract.meters.some(

@@ -45,6 +45,7 @@ import {
   Save,
   Scissors,
   Settings2,
+  XCircle,
 } from "lucide-react";
 
 type ReportType =
@@ -70,9 +71,11 @@ type CutNotice = {
   overdueDays: number;
   source: "AUTOMATIC" | "EXCEL_IMPORT" | "MANUAL";
   message: string | null;
-  status: "PENDING" | "DELIVERED" | "RESOLVED";
+  status: "PENDING" | "DELIVERED" | "RESOLVED" | "CANCELED";
   createdAt: string;
   deliveredAt: string | null;
+  cancellationNote: string | null;
+  canceledAt: string | null;
   client: {
     id: string;
     name: string;
@@ -95,9 +98,15 @@ type CutOrder = {
   status: "PENDING" | "COMPLETED" | "CANCELED";
   source: "EXCEL_IMPORT" | "MANUAL";
   createdAt: string;
+  cancellationNote: string | null;
+  canceledAt: string | null;
   client: { id: string; name: string; phone: string; address: string };
   meter: { id: string; meterNumber: string };
 };
+
+type CutCancellationTarget =
+  | { kind: "notice"; item: CutNotice }
+  | { kind: "order"; item: CutOrder };
 
 type CutOperationClient = {
   id: string;
@@ -411,6 +420,11 @@ export default function ReportsPage() {
   const [cutConfirmationOrder, setCutConfirmationOrder] =
     useState<CutOrder | null>(null);
   const [selectedCutMeterId, setSelectedCutMeterId] = useState("");
+  const [cutCancellationTarget, setCutCancellationTarget] =
+    useState<CutCancellationTarget | null>(null);
+  const [cancellationNote, setCancellationNote] = useState("");
+  const [isCancellingCutOperation, setIsCancellingCutOperation] =
+    useState(false);
 
   const { from, to } = dateRange;
   const { from: appliedFrom, to: appliedTo } = appliedDateRange;
@@ -1300,6 +1314,87 @@ export default function ReportsPage() {
     setCutConfirmationOrder(order);
   }
 
+  function openCutCancellation(target: CutCancellationTarget) {
+    setCancellationNote("");
+    setCutCancellationTarget(target);
+  }
+
+  async function cancelCutOperation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const target = cutCancellationTarget;
+    if (!target) return;
+    const note = cancellationNote.trim();
+    if (!note) {
+      toast.error("A nota de cancelamento é obrigatória.");
+      return;
+    }
+
+    setIsCancellingCutOperation(true);
+    try {
+      const isNotice = target.kind === "notice";
+      const response = await fetch(
+        isNotice
+          ? "/api/admin/reports/notices"
+          : "/api/admin/reports/cut-orders",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "cancel",
+            id: target.item.id,
+            note,
+          }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível cancelar o registo.");
+      }
+
+      if (isNotice) {
+        setNotices((current) =>
+          current.map((notice) =>
+            notice.id === target.item.id
+              ? {
+                  ...notice,
+                  status: "CANCELED",
+                  cancellationNote: result.cancellationNote,
+                  canceledAt: result.canceledAt,
+                }
+              : notice,
+          ),
+        );
+      } else {
+        setCutOrders((current) =>
+          current.map((order) =>
+            order.id === target.item.id
+              ? {
+                  ...order,
+                  status: "CANCELED",
+                  cancellationNote: result.cancellationNote,
+                  canceledAt: result.canceledAt,
+                }
+              : order,
+          ),
+        );
+      }
+
+      setCutCancellationTarget(null);
+      setCancellationNote("");
+      toast.success(
+        isNotice ? "Aviso cancelado com nota." : "Ordem cancelada com nota.",
+      );
+    } catch (cancelError) {
+      toast.error(
+        cancelError instanceof Error
+          ? cancelError.message
+          : "Não foi possível cancelar o registo.",
+      );
+    } finally {
+      setIsCancellingCutOperation(false);
+    }
+  }
+
   async function confirmCutOrder() {
     if (!cutConfirmationOrder) return;
     setBusyNoticeId(cutConfirmationOrder.id);
@@ -1593,8 +1688,15 @@ export default function ReportsPage() {
                               ? "Pendente"
                               : notice.status === "DELIVERED"
                                 ? "Entregue"
-                                : "Regularizado"}
+                                : notice.status === "RESOLVED"
+                                  ? "Regularizado"
+                                  : "Cancelado"}
                           </Badge>
+                          {notice.status === "CANCELED" && notice.cancellationNote && (
+                            <p className="mt-1 max-w-64 whitespace-normal text-xs text-neutral-medium">
+                              Nota: {notice.cancellationNote}
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell className="space-x-2 text-right">
                           <Button
@@ -1615,6 +1717,20 @@ export default function ReportsPage() {
                               onClick={() => void markNoticeDelivered(notice.id)}
                             >
                               Marcar entregue
+                            </Button>
+                          )}
+                          {(notice.status === "PENDING" ||
+                            notice.status === "DELIVERED") && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={busyNoticeId === notice.id}
+                              onClick={() =>
+                                openCutCancellation({ kind: "notice", item: notice })
+                              }
+                            >
+                              <XCircle className="mr-1 h-4 w-4" />
+                              Cancelar
                             </Button>
                           )}
                           {notice.source !== "EXCEL_IMPORT" &&
@@ -1718,6 +1834,11 @@ export default function ReportsPage() {
                                 ? "Concluída"
                                 : "Cancelada"}
                           </Badge>
+                          {order.status === "CANCELED" && order.cancellationNote && (
+                            <p className="mt-1 max-w-64 whitespace-normal text-xs text-neutral-medium">
+                                Nota: {order.cancellationNote}
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell className="space-x-2 text-right">
                           <Button
@@ -1734,13 +1855,26 @@ export default function ReportsPage() {
                             </span>
                           </Button>
                           {order.status === "PENDING" && (
-                            <Button
-                              size="sm"
-                              disabled={busyNoticeId === order.id}
-                              onClick={() => openCutOrderConfirmation(order)}
-                            >
-                              Confirmar corte
-                            </Button>
+                            <>
+                              <Button
+                                size="sm"
+                                disabled={busyNoticeId === order.id}
+                                onClick={() => openCutOrderConfirmation(order)}
+                              >
+                                Confirmar corte
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyNoticeId === order.id}
+                                onClick={() =>
+                                  openCutCancellation({ kind: "order", item: order })
+                                }
+                              >
+                                <XCircle className="mr-1 h-4 w-4" />
+                                Cancelar
+                              </Button>
+                            </>
                           )}
                         </TableCell>
                       </TableRow>
@@ -2117,6 +2251,71 @@ export default function ReportsPage() {
                 : "Confirmar corte"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={cutCancellationTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !isCancellingCutOperation) {
+            setCutCancellationTarget(null);
+            setCancellationNote("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Cancelar{" "}
+              {cutCancellationTarget?.kind === "notice"
+                ? "aviso de corte"
+                : "ordem de corte"}
+            </DialogTitle>
+            <DialogDescription>
+              O cancelamento exige uma nota e ficará registado no histórico.
+            </DialogDescription>
+          </DialogHeader>
+          {cutCancellationTarget && (
+            <form onSubmit={cancelCutOperation} className="space-y-4">
+              <p className="text-sm text-neutral-medium">
+                {cutCancellationTarget.item.client.name}
+                {cutCancellationTarget.kind === "order" &&
+                  ` · Contador ${cutCancellationTarget.item.meter.meterNumber}`}
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="cut-cancellation-note">Nota obrigatória</Label>
+                <Textarea
+                  id="cut-cancellation-note"
+                  value={cancellationNote}
+                  onChange={(event) => setCancellationNote(event.target.value)}
+                  maxLength={1000}
+                  rows={4}
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isCancellingCutOperation}
+                  onClick={() => {
+                    setCutCancellationTarget(null);
+                    setCancellationNote("");
+                  }}
+                >
+                  Voltar
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    isCancellingCutOperation || !cancellationNote.trim()
+                  }
+                >
+                  {isCancellingCutOperation ? "A cancelar..." : "Confirmar cancelamento"}
+                </Button>
+              </div>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 

@@ -29,6 +29,8 @@ export async function GET(request: Request) {
         cycleKey: true,
         message: true,
         status: true,
+        cancellationNote: true,
+        canceledAt: true,
         createdAt: true,
         client: { select: { id: true, name: true, phone: true, address: true } },
         meter: { select: { id: true, meterNumber: true } },
@@ -164,6 +166,33 @@ export async function PATCH(request: Request) {
     if (subscriptionError) return subscriptionError;
 
     const body = await request.json();
+    if (body.action === "cancel") {
+      const note = typeof body.note === "string" ? body.note.trim() : "";
+      if (typeof body.id !== "string" || !note || note.length > 1000) {
+        return NextResponse.json(
+          { error: "Indique uma nota de cancelamento até 1000 caracteres." },
+          { status: 400 },
+        );
+      }
+
+      const canceledAt = new Date();
+      const updated = await prisma.cutOrder.updateMany({
+        where: { id: body.id, companyId, status: "PENDING" },
+        data: {
+          status: "CANCELED",
+          cancellationNote: note,
+          canceledAt,
+        },
+      });
+      if (updated.count !== 1) {
+        return NextResponse.json(
+          { error: "A ordem não está pendente ou não pertence a esta empresa." },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ success: true, cancellationNote: note, canceledAt });
+    }
+
     if (body.action !== "confirm-cut" || typeof body.id !== "string") {
       return NextResponse.json({ error: "Acção de ordem inválida." }, { status: 400 });
     }

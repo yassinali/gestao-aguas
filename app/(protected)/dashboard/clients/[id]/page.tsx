@@ -121,6 +121,8 @@ interface ClientCutNotice {
   status: string;
   deliveredAt: string | null;
   resolvedAt: string | null;
+  cancellationNote: string | null;
+  canceledAt: string | null;
   createdAt: string;
 }
 
@@ -183,6 +185,7 @@ const cutNoticeStatusLabels: Record<string, string> = {
   PENDING: "Pendente",
   DELIVERED: "Entregue",
   RESOLVED: "Resolvido",
+  CANCELED: "Cancelado",
 };
 
 export default function ClientDetailsPage() {
@@ -1052,7 +1055,7 @@ export default function ClientDetailsPage() {
                     <TableHead>Facturas em atraso</TableHead>
                     <TableHead>Dias em atraso</TableHead>
                     <TableHead>Estado</TableHead>
-                    <TableHead>Entregue / resolvido</TableHead>
+                    <TableHead>Datas / nota de cancelamento</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1067,7 +1070,18 @@ export default function ClientDetailsPage() {
                         {cutNoticeStatusLabels[notice.status] ?? notice.status}
                       </TableCell>
                       <TableCell>
-                        {formatDate(notice.deliveredAt)} / {formatDate(notice.resolvedAt)}
+                        <div>
+                          Entregue: {formatDate(notice.deliveredAt)}
+                          <br />
+                          Resolvido: {formatDate(notice.resolvedAt)}
+                          <br />
+                          Cancelado: {formatDate(notice.canceledAt)}
+                        </div>
+                        {notice.cancellationNote && (
+                          <p className="mt-1 whitespace-normal text-xs text-neutral-medium">
+                            Nota: {notice.cancellationNote}
+                          </p>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

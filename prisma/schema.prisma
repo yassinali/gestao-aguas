@@ -426,6 +426,7 @@ enum CutNoticeStatus {
   PENDING
   DELIVERED
   RESOLVED
+  CANCELED
 }
 
 enum CutNoticeSource {
@@ -449,6 +450,8 @@ model CutNotice {
   status              CutNoticeStatus @default(PENDING)
   deliveredAt         DateTime?
   resolvedAt          DateTime?
+  cancellationNote    String?
+  canceledAt          DateTime?
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
 
@@ -464,18 +467,20 @@ enum CutOrderStatus {
 }
 
 model CutOrder {
-  id        String         @id @default(cuid())
-  companyId String
-  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  clientId  String
-  client    Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  meterId   String
-  meter     Meter          @relation(fields: [meterId], references: [id], onDelete: Cascade)
-  cycleKey  String
-  message   String
-  status    CutOrderStatus @default(PENDING)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id               String         @id @default(cuid())
+  companyId        String
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  clientId         String
+  client           Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  meterId          String
+  meter            Meter          @relation(fields: [meterId], references: [id], onDelete: Cascade)
+  cycleKey         String
+  message          String
+  status           CutOrderStatus @default(PENDING)
+  cancellationNote String?
+  canceledAt       DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@unique([companyId, meterId, cycleKey])
   @@index([companyId, status, createdAt])

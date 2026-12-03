@@ -187,6 +187,43 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
+    if (body.action === "cancel") {
+      const note = typeof body.note === "string" ? body.note.trim() : "";
+      if (typeof body.id !== "string" || !note || note.length > 1000) {
+        return NextResponse.json(
+          { error: "Indique uma nota de cancelamento até 1000 caracteres." },
+          { status: 400 },
+        );
+      }
+
+      const subscriptionError = await subscriptionWriteGuard(
+        companyId,
+        isSuperAdminEmail(session.user.email),
+      );
+      if (subscriptionError) return subscriptionError;
+
+      const canceledAt = new Date();
+      const updated = await prisma.cutNotice.updateMany({
+        where: {
+          id: body.id,
+          companyId,
+          status: { in: ["PENDING", "DELIVERED"] },
+        },
+        data: {
+          status: "CANCELED",
+          cancellationNote: note,
+          canceledAt,
+        },
+      });
+      if (updated.count !== 1) {
+        return NextResponse.json(
+          { error: "O aviso já não pode ser cancelado ou não pertence a esta empresa." },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ success: true, cancellationNote: note, canceledAt });
+    }
+
     if (body.action === "confirm-cut") {
       if (typeof body.id !== "string" || typeof body.meterId !== "string") {
         return NextResponse.json(
