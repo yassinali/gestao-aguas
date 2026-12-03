@@ -431,6 +431,7 @@ enum CutNoticeStatus {
 enum CutNoticeSource {
   AUTOMATIC
   EXCEL_IMPORT
+  MANUAL
 }
 
 model CutNotice {

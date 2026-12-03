@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -39,8 +40,10 @@ import {
   Download,
   FileText,
   Loader2,
+  Plus,
   Printer,
   Save,
+  Scissors,
   Settings2,
 } from "lucide-react";
 
@@ -65,7 +68,7 @@ type CutNotice = {
   debtAmount: number;
   overdueInvoiceCount: number;
   overdueDays: number;
-  source: "AUTOMATIC" | "EXCEL_IMPORT";
+  source: "AUTOMATIC" | "EXCEL_IMPORT" | "MANUAL";
   message: string | null;
   status: "PENDING" | "DELIVERED" | "RESOLVED";
   createdAt: string;
@@ -90,10 +93,34 @@ type CutOrder = {
   id: string;
   message: string;
   status: "PENDING" | "COMPLETED" | "CANCELED";
+  source: "EXCEL_IMPORT" | "MANUAL";
   createdAt: string;
-  client: { id: string; name: string; phone: string };
+  client: { id: string; name: string; phone: string; address: string };
   meter: { id: string; meterNumber: string };
 };
+
+type CutOperationClient = {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+  contracts: {
+    meters: {
+      id: string;
+      meterNumber: string;
+      status: string;
+      isCurrentMeter: boolean;
+    }[];
+  }[];
+};
+
+function getActiveCurrentMeters(client: CutOperationClient) {
+  return client.contracts.flatMap((contract) =>
+    contract.meters.filter(
+      (meter) => meter.isCurrentMeter && meter.status === "ACTIVE",
+    ),
+  );
+}
 
 type NoticeSettings = {
   minimumOverdueDays: number | null;
@@ -358,6 +385,17 @@ export default function ReportsPage() {
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [notices, setNotices] = useState<CutNotice[]>([]);
   const [cutOrders, setCutOrders] = useState<CutOrder[]>([]);
+  const [cutOperationClients, setCutOperationClients] = useState<CutOperationClient[]>([]);
+  const [areCutOperationClientsLoaded, setAreCutOperationClientsLoaded] = useState(false);
+  const [isLoadingCutOperationClients, setIsLoadingCutOperationClients] = useState(false);
+  const [manualNoticeDialogOpen, setManualNoticeDialogOpen] = useState(false);
+  const [manualOrderDialogOpen, setManualOrderDialogOpen] = useState(false);
+  const [isCreatingCutOperation, setIsCreatingCutOperation] = useState(false);
+  const [cutOperationClientId, setCutOperationClientId] = useState("");
+  const [cutOperationMeterId, setCutOperationMeterId] = useState("");
+  const [cutOperationMessage, setCutOperationMessage] = useState("");
+  const [cutClientSearch, setCutClientSearch] = useState("");
+  const [busyCutOrderId, setBusyCutOrderId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("");
   const [summary, setSummary] = useState({ count: 0, total: 0 });
   const [isLoading, setIsLoading] = useState(true);
@@ -370,6 +408,8 @@ export default function ReportsPage() {
   const [busyNoticeId, setBusyNoticeId] = useState<string | null>(null);
   const [cutConfirmationNotice, setCutConfirmationNotice] =
     useState<CutNotice | null>(null);
+  const [cutConfirmationOrder, setCutConfirmationOrder] =
+    useState<CutOrder | null>(null);
   const [selectedCutMeterId, setSelectedCutMeterId] = useState("");
 
   const { from, to } = dateRange;
@@ -482,6 +522,118 @@ export default function ReportsPage() {
     };
   }, [isUrlInitialized, userId, activeReport, appliedFrom, appliedTo]);
 
+  async function loadCutOperationClients() {
+    if (areCutOperationClientsLoaded) return;
+    setIsLoadingCutOperationClients(true);
+    try {
+      const response = await fetch("/api/admin/clients?all=true");
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível carregar os clientes.");
+      }
+      setCutOperationClients(result.clients ?? []);
+      setAreCutOperationClientsLoaded(true);
+    } finally {
+      setIsLoadingCutOperationClients(false);
+    }
+  }
+
+  function resetCutOperationForm() {
+    setCutOperationClientId("");
+    setCutOperationMeterId("");
+    setCutOperationMessage("");
+    setCutClientSearch("");
+  }
+
+  function openManualNoticeDialog() {
+    resetCutOperationForm();
+    setManualNoticeDialogOpen(true);
+    void loadCutOperationClients().catch((loadError) => {
+      toast.error(
+        loadError instanceof Error
+          ? loadError.message
+          : "Não foi possível carregar os clientes.",
+      );
+    });
+  }
+
+  function openManualOrderDialog() {
+    resetCutOperationForm();
+    setManualOrderDialogOpen(true);
+    void loadCutOperationClients().catch((loadError) => {
+      toast.error(
+        loadError instanceof Error
+          ? loadError.message
+          : "Não foi possível carregar os clientes.",
+      );
+    });
+  }
+
+  async function createManualNotice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsCreatingCutOperation(true);
+    try {
+      const response = await fetch("/api/admin/reports/notices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: cutOperationClientId,
+          message: cutOperationMessage,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível emitir o aviso.");
+      }
+      setNotices((current) => [result.notice, ...current]);
+      setCurrentPage(1);
+      setManualNoticeDialogOpen(false);
+      resetCutOperationForm();
+      toast.success("Aviso de corte emitido.");
+    } catch (createError) {
+      toast.error(
+        createError instanceof Error
+          ? createError.message
+          : "Não foi possível emitir o aviso.",
+      );
+    } finally {
+      setIsCreatingCutOperation(false);
+    }
+  }
+
+  async function createManualCutOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsCreatingCutOperation(true);
+    try {
+      const response = await fetch("/api/admin/reports/cut-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: cutOperationClientId,
+          meterId: cutOperationMeterId,
+          message: cutOperationMessage,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível emitir a ordem.");
+      }
+      setCutOrders((current) => [result.order, ...current]);
+      setCurrentPage(1);
+      setManualOrderDialogOpen(false);
+      resetCutOperationForm();
+      toast.success("Ordem de corte emitida. Confirme o corte após desligar o contador.");
+    } catch (createError) {
+      toast.error(
+        createError instanceof Error
+          ? createError.message
+          : "Não foi possível emitir a ordem.",
+      );
+    } finally {
+      setIsCreatingCutOperation(false);
+    }
+  }
+
   function selectReport(type: ReportType) {
     if (hasReportDateRange(type) && from > to) {
       toast.error("A data inicial não pode ser posterior à data final.");
@@ -565,6 +717,34 @@ export default function ReportsPage() {
     (currentPage - 1) * REPORT_PAGE_SIZE,
     currentPage * REPORT_PAGE_SIZE,
   );
+  const cutOperationClientsWithActiveMeters = useMemo(
+    () =>
+      cutOperationClients.filter(
+        (client) => getActiveCurrentMeters(client).length > 0,
+      ),
+    [cutOperationClients],
+  );
+  const filteredCutOperationClients = cutOperationClientsWithActiveMeters.filter(
+    (client) =>
+      matchesSearch(
+        cutClientSearch,
+        client.name,
+        getActiveCurrentMeters(client).map((meter) => meter.meterNumber),
+      ),
+  );
+  const selectedCutOperationClient =
+    cutOperationClientsWithActiveMeters.find(
+      (client) => client.id === cutOperationClientId,
+    ) ?? null;
+  const visibleCutOperationClients = selectedCutOperationClient &&
+    !filteredCutOperationClients.some(
+      (client) => client.id === selectedCutOperationClient.id,
+    )
+    ? [selectedCutOperationClient, ...filteredCutOperationClients]
+    : filteredCutOperationClients;
+  const selectedCutOperationMeters = selectedCutOperationClient
+    ? getActiveCurrentMeters(selectedCutOperationClient)
+    : [];
 
   async function saveNoticeSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -754,7 +934,6 @@ export default function ReportsPage() {
       pdf.setTextColor(31, 102, 75);
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(20);
-      const isExcelNotice = notice.source === "EXCEL_IMPORT";
       pdf.text("AVISO DE CORTE", pageWidth / 2, 65, { align: "center" });
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
@@ -774,7 +953,7 @@ export default function ReportsPage() {
       if (address) pdf.text(pdf.splitTextToSize(address, width), margin, 111);
 
       pdf.setFontSize(11);
-      if (isExcelNotice) {
+      if (notice.source !== "AUTOMATIC") {
         const messageLines = pdf.splitTextToSize(
           notice.message?.trim() || "Aviso de corte",
           width - 16,
@@ -908,6 +1087,182 @@ export default function ReportsPage() {
     }
   }
 
+  async function printCutOrder(order: CutOrder) {
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      toast.error("Permita janelas pop-up para abrir a ordem de corte.");
+      return;
+    }
+
+    setBusyCutOrderId(order.id);
+    try {
+      const response = await fetch("/api/admin/company");
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível carregar os dados da empresa.");
+      }
+      const companyLogo = await prepareLogoForPdf(result.company.logo);
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF({ unit: "mm", format: "a4" });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const margin = 20;
+      const width = pageWidth - margin * 2;
+      const brandX = companyLogo ? margin + 24 : margin;
+
+      const drawHeader = (continued: boolean) => {
+        pdf.setFillColor(31, 102, 75);
+        pdf.rect(margin, 12, width, 2, "F");
+        addLogoToPdf(pdf, companyLogo, {
+          x: margin,
+          y: 15,
+          width: 19,
+          height: 16,
+        });
+        pdf.setTextColor(27, 44, 40);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(18);
+        pdf.text(result.company.name, brandX, 28);
+        const contact = [
+          result.company.address,
+          result.company.phone,
+          result.company.email,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        if (contact) {
+          pdf.setFont("helvetica", "normal");
+          pdf.setTextColor(104, 119, 114);
+          pdf.setFontSize(9);
+          pdf.text(
+            pdf.splitTextToSize(contact, width - (brandX - margin)),
+            brandX,
+            35,
+          );
+        }
+        pdf.setDrawColor(218, 228, 223);
+        pdf.line(margin, 48, pageWidth - margin, 48);
+        pdf.setTextColor(31, 102, 75);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(continued ? 13 : 20);
+        pdf.text(
+          continued ? "ORDEM DE CORTE · CONTINUAÇÃO" : "ORDEM DE CORTE",
+          continued ? margin : pageWidth / 2,
+          continued ? 62 : 65,
+          continued ? undefined : { align: "center" },
+        );
+        if (continued) {
+          pdf.setTextColor(27, 44, 40);
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(10);
+          pdf.text(
+            `${order.client.name} · Contador ${order.meter.meterNumber}`,
+            margin,
+            71,
+          );
+        } else {
+          pdf.setTextColor(104, 119, 114);
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(9);
+          pdf.text(
+            `Ordem ${order.id.slice(-8).toUpperCase()}`,
+            pageWidth / 2,
+            72,
+            { align: "center" },
+          );
+          pdf.setTextColor(27, 44, 40);
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(8);
+          pdf.text("CLIENTE", margin, 94);
+          pdf.setFontSize(12);
+          pdf.text(order.client.name, margin, 102);
+          const clientInfo = [order.client.address, order.client.phone]
+            .filter(Boolean)
+            .join(" · ");
+          if (clientInfo) {
+            pdf.setFont("helvetica", "normal");
+            pdf.setTextColor(104, 119, 114);
+            pdf.setFontSize(9);
+            pdf.text(pdf.splitTextToSize(clientInfo, width), margin, 109);
+          }
+
+          pdf.setFillColor(239, 247, 243);
+          pdf.setDrawColor(218, 228, 223);
+          pdf.roundedRect(margin, 120, width, 22, 3, 3, "FD");
+          pdf.setTextColor(104, 119, 114);
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(8);
+          pdf.text("CONTADOR", margin + 8, 129);
+          pdf.setTextColor(27, 44, 40);
+          pdf.setFontSize(13);
+          pdf.text(order.meter.meterNumber, margin + 8, 137);
+        }
+      };
+
+      const messageLines = pdf.splitTextToSize(order.message, width - 16);
+      const firstPageLineLimit = 19;
+      const continuationLineLimit = 31;
+      const messageChunks = [
+        messageLines.slice(0, firstPageLineLimit),
+      ];
+      for (
+        let offset = firstPageLineLimit;
+        offset < messageLines.length;
+        offset += continuationLineLimit
+      ) {
+        messageChunks.push(
+          messageLines.slice(offset, offset + continuationLineLimit),
+        );
+      }
+
+      messageChunks.forEach((lines, index) => {
+        if (index > 0) {
+          pdf.addPage();
+          drawHeader(true);
+        }
+        const boxTop = index === 0 ? 160 : 82;
+        pdf.setTextColor(104, 119, 114);
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(8);
+        pdf.text("MOTIVO / INSTRUÇÕES", margin, boxTop - 6);
+        const boxHeight = Math.max(38, lines.length * 4.8 + 13);
+        pdf.setFillColor(239, 247, 243);
+        pdf.setDrawColor(218, 228, 223);
+        pdf.roundedRect(margin, boxTop, width, boxHeight, 3, 3, "FD");
+        pdf.setTextColor(27, 44, 40);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(10);
+        pdf.text(lines, margin + 8, boxTop + 10, { lineHeightFactor: 1.35 });
+      });
+
+      for (let pageNumber = 1; pageNumber <= pdf.getNumberOfPages(); pageNumber += 1) {
+        pdf.setPage(pageNumber);
+        pdf.setDrawColor(218, 228, 223);
+        pdf.line(margin, 270, pageWidth - margin, 270);
+        pdf.setTextColor(104, 119, 114);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.text(
+          `Emitida em ${new Date(order.createdAt).toLocaleDateString("pt-MZ")}`,
+          pageWidth / 2,
+          278,
+          { align: "center" },
+        );
+      }
+
+      pdf.autoPrint({ variant: "javascript" });
+      printWindow.location.href = URL.createObjectURL(pdf.output("blob"));
+    } catch (printError) {
+      printWindow.close();
+      toast.error(
+        printError instanceof Error
+          ? printError.message
+          : "Não foi possível gerar a ordem de corte.",
+      );
+    } finally {
+      setBusyCutOrderId(null);
+    }
+  }
+
   async function markNoticeDelivered(noticeId: string) {
     setBusyNoticeId(noticeId);
     try {
@@ -939,6 +1294,48 @@ export default function ReportsPage() {
     );
     setSelectedCutMeterId(firstActiveMeter?.id ?? "");
     setCutConfirmationNotice(notice);
+  }
+
+  function openCutOrderConfirmation(order: CutOrder) {
+    setCutConfirmationOrder(order);
+  }
+
+  async function confirmCutOrder() {
+    if (!cutConfirmationOrder) return;
+    setBusyNoticeId(cutConfirmationOrder.id);
+    try {
+      const response = await fetch("/api/admin/reports/cut-orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: cutConfirmationOrder.id,
+          action: "confirm-cut",
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível confirmar o corte.");
+      }
+      setCutOrders((current) =>
+        current.map((order) =>
+          order.id === cutConfirmationOrder.id
+            ? { ...order, status: "COMPLETED" }
+            : order,
+        ),
+      );
+      setCutConfirmationOrder(null);
+      toast.success(
+        "Corte confirmado. O contador foi marcado como inactivo.",
+      );
+    } catch (cutError) {
+      toast.error(
+        cutError instanceof Error
+          ? cutError.message
+          : "Não foi possível confirmar o corte.",
+      );
+    } finally {
+      setBusyNoticeId(null);
+    }
   }
 
   async function confirmMeterCut() {
@@ -1115,11 +1512,19 @@ export default function ReportsPage() {
       {activeReport === "notices" ? (
         <Card>
           <CardHeader>
-            <CardTitle>Avisos de corte</CardTitle>
-            <CardDescription>
-              Avisos gerados pelos critérios de dívida e avisos informativos
-              importados do Excel. Os registos Excel não indicam dívida.
-            </CardDescription>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle>Avisos de corte</CardTitle>
+                <CardDescription>
+                  Emita avisos manuais, acompanhe os automáticos e confirme o
+                  desligamento depois de o aviso ser entregue.
+                </CardDescription>
+              </div>
+              <Button onClick={openManualNoticeDialog}>
+                <Plus className="mr-2 h-4 w-4" />
+                Emitir aviso manual
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -1153,7 +1558,11 @@ export default function ReportsPage() {
                         <TableCell>{notice.client.phone}</TableCell>
                         <TableCell className="min-w-52">
                           <Badge variant={notice.source === "EXCEL_IMPORT" ? "outline" : "secondary"}>
-                            {notice.source === "EXCEL_IMPORT" ? "Excel" : "Automático"}
+                            {notice.source === "EXCEL_IMPORT"
+                              ? "Excel"
+                              : notice.source === "MANUAL"
+                                ? "Manual"
+                                : "Automático"}
                           </Badge>
                           {notice.message && (
                             <div className="mt-1 text-sm">{notice.message}</div>
@@ -1208,7 +1617,7 @@ export default function ReportsPage() {
                               Marcar entregue
                             </Button>
                           )}
-                          {notice.source === "AUTOMATIC" &&
+                          {notice.source !== "EXCEL_IMPORT" &&
                             notice.status === "DELIVERED" &&
                             notice.client.meters.some(
                               (meter) =>
@@ -1242,11 +1651,19 @@ export default function ReportsPage() {
       ) : activeReport === "cutOrders" ? (
         <Card>
           <CardHeader>
-            <CardTitle>Ordens de corte</CardTitle>
-            <CardDescription>
-              Registos operacionais importados das observações do Excel. Não
-              criam facturas nem representam, por si só, uma dívida.
-            </CardDescription>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle>Ordens de corte</CardTitle>
+                <CardDescription>
+                  Emita ordens manuais e confirme aqui o corte somente depois
+                  de o contador ser fisicamente desligado.
+                </CardDescription>
+              </div>
+              <Button onClick={openManualOrderDialog}>
+                <Scissors className="mr-2 h-4 w-4" />
+                Emitir ordem manual
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -1265,9 +1682,11 @@ export default function ReportsPage() {
                       <TableHead>Cliente</TableHead>
                       <TableHead>Telefone</TableHead>
                       <TableHead>Contador</TableHead>
-                      <TableHead>Mensagem do Excel</TableHead>
+                      <TableHead>Motivo / instruções</TableHead>
+                      <TableHead>Origem</TableHead>
                       <TableHead>Registado</TableHead>
                       <TableHead>Estado</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1279,6 +1698,11 @@ export default function ReportsPage() {
                         <TableCell>{order.client.phone}</TableCell>
                         <TableCell>{order.meter.meterNumber}</TableCell>
                         <TableCell className="min-w-56">{order.message}</TableCell>
+                        <TableCell>
+                          <Badge variant={order.source === "MANUAL" ? "secondary" : "outline"}>
+                            {order.source === "MANUAL" ? "Manual" : "Excel"}
+                          </Badge>
+                        </TableCell>
                         <TableCell>
                           {new Date(order.createdAt).toLocaleDateString("pt-MZ")}
                         </TableCell>
@@ -1294,6 +1718,30 @@ export default function ReportsPage() {
                                 ? "Concluída"
                                 : "Cancelada"}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="space-x-2 text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyCutOrderId === order.id}
+                            onClick={() => void printCutOrder(order)}
+                          >
+                            {busyCutOrderId === order.id
+                              ? <Loader2 className="h-4 w-4 animate-spin" />
+                              : <Printer className="h-4 w-4" />}
+                            <span className="sr-only">
+                              Imprimir ordem de {order.client.name}
+                            </span>
+                          </Button>
+                          {order.status === "PENDING" && (
+                            <Button
+                              size="sm"
+                              disabled={busyNoticeId === order.id}
+                              onClick={() => openCutOrderConfirmation(order)}
+                            >
+                              Confirmar corte
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1426,6 +1874,251 @@ export default function ReportsPage() {
           </Card>
         </>
       )}
+
+      <Dialog
+        open={manualNoticeDialogOpen}
+        onOpenChange={(open) => {
+          setManualNoticeDialogOpen(open);
+          if (!open) resetCutOperationForm();
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Emitir aviso de corte</DialogTitle>
+            <DialogDescription>
+              O aviso fica pendente até ser impresso e marcado como entregue.
+              A entrega não desliga automaticamente o contador.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={createManualNotice} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="manual-notice-client-search">Pesquisar cliente ou contador</Label>
+              <Input
+                id="manual-notice-client-search"
+                value={cutClientSearch}
+                onChange={(event) => setCutClientSearch(event.target.value)}
+                placeholder="Nome do cliente ou número do contador..."
+              />
+              <Label htmlFor="manual-notice-client">Cliente</Label>
+              <select
+                id="manual-notice-client"
+                className="h-10 w-full rounded-md border border-neutral-300 bg-background px-3 text-sm"
+                value={cutOperationClientId}
+                disabled={isLoadingCutOperationClients}
+                onChange={(event) => {
+                  setCutOperationClientId(event.target.value);
+                  setCutOperationMeterId("");
+                }}
+              >
+                <option value="">
+                  {isLoadingCutOperationClients
+                    ? "A carregar clientes..."
+                    : "Seleccione um cliente"}
+                </option>
+                {visibleCutOperationClients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.name} · {getActiveCurrentMeters(client)
+                      .map((meter) => meter.meterNumber)
+                      .join(", ")}
+                  </option>
+                ))}
+              </select>
+              {!isLoadingCutOperationClients &&
+                cutOperationClientsWithActiveMeters.length === 0 && (
+                  <p className="text-sm text-neutral-medium">
+                    Não existem clientes com contadores activos.
+                  </p>
+                )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="manual-notice-message">Mensagem do aviso</Label>
+              <Textarea
+                id="manual-notice-message"
+                value={cutOperationMessage}
+                onChange={(event) => setCutOperationMessage(event.target.value)}
+                maxLength={2000}
+                rows={5}
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setManualNoticeDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  isLoadingCutOperationClients ||
+                  isCreatingCutOperation ||
+                  !cutOperationClientId ||
+                  !selectedCutOperationMeters.length ||
+                  !cutOperationMessage.trim()
+                }
+              >
+                {isCreatingCutOperation ? "A emitir..." : "Emitir aviso"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={manualOrderDialogOpen}
+        onOpenChange={(open) => {
+          setManualOrderDialogOpen(open);
+          if (!open) resetCutOperationForm();
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Emitir ordem de corte</DialogTitle>
+            <DialogDescription>
+              A ordem não altera o estado do contador. Registe o corte apenas
+              depois de o desligamento físico estar concluído.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={createManualCutOrder} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="manual-order-client-search">Pesquisar cliente ou contador</Label>
+              <Input
+                id="manual-order-client-search"
+                value={cutClientSearch}
+                onChange={(event) => setCutClientSearch(event.target.value)}
+                placeholder="Nome do cliente ou número do contador..."
+              />
+              <Label htmlFor="manual-order-client">Cliente</Label>
+              <select
+                id="manual-order-client"
+                className="h-10 w-full rounded-md border border-neutral-300 bg-background px-3 text-sm"
+                value={cutOperationClientId}
+                disabled={isLoadingCutOperationClients}
+                onChange={(event) => {
+                  const clientId = event.target.value;
+                  const client = cutOperationClientsWithActiveMeters.find(
+                    (item) => item.id === clientId,
+                  );
+                  setCutOperationClientId(clientId);
+                  setCutOperationMeterId(
+                    client ? getActiveCurrentMeters(client)[0]?.id ?? "" : "",
+                  );
+                }}
+              >
+                <option value="">
+                  {isLoadingCutOperationClients
+                    ? "A carregar clientes..."
+                    : "Seleccione um cliente"}
+                </option>
+                {visibleCutOperationClients.map((client) => (
+                  <option key={client.id} value={client.id}>
+                    {client.name} · {getActiveCurrentMeters(client)
+                      .map((meter) => meter.meterNumber)
+                      .join(", ")}
+                  </option>
+                ))}
+              </select>
+              {!isLoadingCutOperationClients &&
+                cutOperationClientsWithActiveMeters.length === 0 && (
+                  <p className="text-sm text-neutral-medium">
+                    Não existem clientes com contadores activos.
+                  </p>
+                )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="manual-order-meter">Contador</Label>
+              <select
+                id="manual-order-meter"
+                className="h-10 w-full rounded-md border border-neutral-300 bg-background px-3 text-sm"
+                value={cutOperationMeterId}
+                disabled={!selectedCutOperationMeters.length}
+                onChange={(event) => setCutOperationMeterId(event.target.value)}
+              >
+                <option value="">Seleccione um contador</option>
+                {selectedCutOperationMeters.map((meter) => (
+                  <option key={meter.id} value={meter.id}>
+                    {meter.meterNumber}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="manual-order-message">Motivo / instruções</Label>
+              <Textarea
+                id="manual-order-message"
+                value={cutOperationMessage}
+                onChange={(event) => setCutOperationMessage(event.target.value)}
+                maxLength={2000}
+                rows={5}
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setManualOrderDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  isLoadingCutOperationClients ||
+                  isCreatingCutOperation ||
+                  !cutOperationClientId ||
+                  !cutOperationMeterId ||
+                  !cutOperationMessage.trim()
+                }
+              >
+                {isCreatingCutOperation ? "A emitir..." : "Emitir ordem"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={cutConfirmationOrder !== null}
+        onOpenChange={(open) => {
+          if (!open) setCutConfirmationOrder(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar corte efectuado</DialogTitle>
+            <DialogDescription>
+              Confirme apenas depois de desligar fisicamente o contador{" "}
+              {cutConfirmationOrder?.meter.meterNumber} de{" "}
+              {cutConfirmationOrder?.client.name}. Esta acção marca o contador
+              como inactivo.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCutConfirmationOrder(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                !cutConfirmationOrder ||
+                busyNoticeId === cutConfirmationOrder?.id
+              }
+              onClick={() => void confirmCutOrder()}
+            >
+              {busyNoticeId === cutConfirmationOrder?.id
+                ? "A confirmar..."
+                : "Confirmar corte"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={cutConfirmationNotice !== null}

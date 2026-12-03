@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isSuperAdminEmail } from "@/lib/super-admin";
@@ -67,6 +68,112 @@ export async function GET(request: Request) {
   }
 }
 
+export async function POST(request: Request) {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const companyId = getRequestCompanyId(request, session.user);
+    if (!companyId) {
+      return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 });
+    }
+    const subscriptionError = await subscriptionWriteGuard(
+      companyId,
+      isSuperAdminEmail(session.user.email),
+    );
+    if (subscriptionError) return subscriptionError;
+
+    const body = await request.json();
+    const clientId = typeof body.clientId === "string" ? body.clientId : "";
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!clientId || !message || message.length > 2000) {
+      return NextResponse.json(
+        { error: "Indique o cliente e uma mensagem até 2000 caracteres." },
+        { status: 400 },
+      );
+    }
+
+    const result = await prisma.$transaction(async (transaction) => {
+      const client = await transaction.client.findFirst({
+        where: { id: clientId, companyId },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          address: true,
+          contracts: {
+            select: {
+              meters: {
+                where: { isCurrentMeter: true, status: "ACTIVE" },
+                select: {
+                  id: true,
+                  meterNumber: true,
+                  status: true,
+                  isCurrentMeter: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!client) {
+        return { error: "Cliente não encontrado nesta empresa.", status: 404 as const };
+      }
+
+      const meters = client.contracts.flatMap((contract) => contract.meters);
+      if (meters.length === 0) {
+        return {
+          error: "O cliente não tem um contador activo para associar ao aviso.",
+          status: 409 as const,
+        };
+      }
+
+      const notice = await transaction.cutNotice.create({
+        data: {
+          companyId,
+          clientId,
+          cycleKey: `MANUAL:${randomUUID()}`,
+          source: "MANUAL",
+          message,
+          debtAmount: 0,
+          overdueInvoiceCount: 0,
+          overdueDays: 0,
+        },
+      });
+
+      return {
+        notice: {
+          ...notice,
+          debtAmount: Number(notice.debtAmount),
+          client: {
+            id: client.id,
+            name: client.name,
+            phone: client.phone,
+            email: client.email,
+            address: client.address,
+            meterNumbers: meters.map((meter) => meter.meterNumber),
+            meters,
+          },
+        },
+      };
+    });
+
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    return NextResponse.json({ notice: result.notice }, { status: 201 });
+  } catch (error) {
+    console.error("Erro ao criar aviso manual de corte:", error);
+    return NextResponse.json(
+      { error: "Não foi possível criar o aviso manual." },
+      { status: 500 },
+    );
+  }
+}
+
 export async function PATCH(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers });
@@ -102,9 +209,9 @@ export async function PATCH(request: Request) {
         if (!notice) {
           return { error: "Aviso não encontrado.", status: 404 as const };
         }
-        if (notice.source !== "AUTOMATIC" || notice.status !== "DELIVERED") {
+        if (notice.source === "EXCEL_IMPORT" || notice.status !== "DELIVERED") {
           return {
-            error: "Só é possível confirmar o corte de um aviso automático entregue.",
+            error: "Só é possível confirmar o corte de um aviso entregue.",
             status: 409 as const,
           };
         }

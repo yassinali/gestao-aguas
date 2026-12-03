@@ -1,0 +1,1 @@
+ALTER TYPE "CutNoticeSource" ADD VALUE 'MANUAL';
