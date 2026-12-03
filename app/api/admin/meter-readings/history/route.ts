@@ -47,12 +47,9 @@ export async function GET(request: Request) {
     const fromParam = searchParams.get("from") ?? "";
     const toParam = searchParams.get("to") ?? "";
     const search = (searchParams.get("search") ?? "").trim();
-    const pageParam = Number(searchParams.get("page") ?? "1");
     const invoiceStatus = searchParams.get("invoiceStatus") ?? "all";
 
     if (
-      !Number.isInteger(pageParam) ||
-      pageParam < 1 ||
       search.length > 100 ||
       !["all", "invoiced", "uninvoiced", "none"].includes(invoiceStatus)
     ) {
@@ -187,8 +184,6 @@ export async function GET(request: Request) {
           { createdAt: "desc" },
           { id: "desc" },
         ],
-        skip: (pageParam - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
         include: {
           meter: { select: { id: true, meterNumber: true } },
           contract: {
@@ -304,7 +299,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       readings: readingsWithInvoices,
       pagination: {
-        page: pageParam,
+        page: 1,
         pageSize: PAGE_SIZE,
         total,
         totalPages: Math.ceil(total / PAGE_SIZE),

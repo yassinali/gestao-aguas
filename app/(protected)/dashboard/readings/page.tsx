@@ -138,6 +138,8 @@ interface ReadingHistoryPagination {
 
 type ReadingInvoiceFilter = "all" | "invoiced" | "uninvoiced" | "none";
 
+const READING_HISTORY_PAGE_SIZE = 10;
+
 function isReadingInvoiceFilter(value: string | null): value is ReadingInvoiceFilter {
   return (
     value === "all" ||
@@ -175,6 +177,14 @@ function isValidDateFilter(value: string | null): value is string {
   );
 }
 
+function updateHistoryPageInUrl(page: number) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("page", String(page));
+  const url = new URL(window.location.href);
+  url.search = params.toString();
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export default function MeterReadingsPage() {
   const { data: session } = useSessionData();
   const userId = session?.user?.id;
@@ -197,6 +207,7 @@ export default function MeterReadingsPage() {
   );
   const [canConfirmImport, setCanConfirmImport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const historyPageRef = useRef(1);
   const [historyStartDate, setHistoryStartDate] = useState(
     () => `${getCurrentMaputoMonth()}-01`,
   );
@@ -207,7 +218,6 @@ export default function MeterReadingsPage() {
     to: getCurrentMaputoDate(),
     search: "",
     invoiceStatus: "all" as ReadingInvoiceFilter,
-    page: 1,
   }));
   const [historyInvoiceFilter, setHistoryInvoiceFilter] =
     useState<ReadingInvoiceFilter>("all");
@@ -217,7 +227,7 @@ export default function MeterReadingsPage() {
   const [historyPagination, setHistoryPagination] =
     useState<ReadingHistoryPagination>({
       page: 1,
-      pageSize: 10,
+      pageSize: READING_HISTORY_PAGE_SIZE,
       total: 0,
       totalPages: 0,
     });
@@ -257,11 +267,13 @@ export default function MeterReadingsPage() {
       invoiceStatus: isReadingInvoiceFilter(invoiceStatusParam)
         ? invoiceStatusParam
         : "all",
-      page:
-        Number.isSafeInteger(requestedPage) && requestedPage > 0
-          ? requestedPage
-          : 1,
     };
+    const page =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
+    historyPageRef.current = page;
+    setHistoryPagination((current) => ({ ...current, page }));
     setHistoryStartDate(filters.from);
     setHistoryEndDate(filters.to);
     setHistorySearch(filters.search);
@@ -271,13 +283,12 @@ export default function MeterReadingsPage() {
   }, []);
 
   const loadReadingHistory = useCallback(
-    async (page = 1, filters = historyFilters) => {
+    async (filters = historyFilters) => {
       setIsLoadingHistory(true);
       try {
         const params = new URLSearchParams({
           from: filters.from,
           to: filters.to,
-          page: String(page),
         });
         if (filters.search.trim()) params.set("search", filters.search.trim());
         params.set("invoiceStatus", filters.invoiceStatus);
@@ -291,12 +302,25 @@ export default function MeterReadingsPage() {
         }
 
         setHistoryRows(data.readings);
-        setHistoryPagination(data.pagination);
-      } catch (error) {
-        setHistoryRows([]);
+        const total = data.readings.length;
+        const totalPages = Math.ceil(total / READING_HISTORY_PAGE_SIZE);
+        const requestedPage = historyPageRef.current;
+        const page = Math.min(requestedPage, Math.max(totalPages, 1));
+        if (page !== requestedPage) updateHistoryPageInUrl(page);
+        historyPageRef.current = page;
         setHistoryPagination({
           page,
-          pageSize: 10,
+          pageSize: READING_HISTORY_PAGE_SIZE,
+          total,
+          totalPages,
+        });
+      } catch (error) {
+        setHistoryRows([]);
+        historyPageRef.current = 1;
+        updateHistoryPageInUrl(1);
+        setHistoryPagination({
+          page: 1,
+          pageSize: READING_HISTORY_PAGE_SIZE,
           total: 0,
           totalPages: 0,
         });
@@ -345,7 +369,7 @@ export default function MeterReadingsPage() {
     ) {
       return;
     }
-    void loadReadingHistory(historyFilters.page, historyFilters);
+    void loadReadingHistory(historyFilters);
   }, [
     areHistoryFiltersInitialized,
     userId,
@@ -355,6 +379,10 @@ export default function MeterReadingsPage() {
   ]);
 
   const selectedMeter = meters.find((m) => m.id === selectedMeterId);
+  const visibleHistoryRows = historyRows.slice(
+    (historyPagination.page - 1) * READING_HISTORY_PAGE_SIZE,
+    historyPagination.page * READING_HISTORY_PAGE_SIZE,
+  );
 
   const handleDownloadTemplate = async () => {
     setIsDownloadingTemplate(true);
@@ -443,7 +471,7 @@ export default function MeterReadingsPage() {
         const metersData = await metersResponse.json();
         setMeters(metersData.meters);
       }
-      await loadReadingHistory(historyPagination.page, historyFilters);
+      await loadReadingHistory(historyFilters);
     } catch (error) {
       setImportPreview(null);
       setCanConfirmImport(false);
@@ -477,15 +505,16 @@ export default function MeterReadingsPage() {
       to: historyEndDate,
       search: historySearch.trim(),
       invoiceStatus: historyInvoiceFilter,
-      page: 1,
     };
+    historyPageRef.current = 1;
+    setHistoryPagination((current) => ({ ...current, page: 1 }));
     const params = new URLSearchParams(window.location.search);
     params.set("from", filters.from);
     params.set("to", filters.to);
     if (filters.search) params.set("search", filters.search);
     else params.delete("search");
     params.set("invoiceStatus", filters.invoiceStatus);
-    params.set("page", String(filters.page));
+    params.set("page", "1");
 
     const url = new URL(window.location.href);
     url.search = params.toString();
@@ -513,13 +542,9 @@ export default function MeterReadingsPage() {
   };
 
   const changeHistoryPage = (page: number) => {
-    const params = new URLSearchParams(window.location.search);
-    params.set("page", String(page));
-
-    const url = new URL(window.location.href);
-    url.search = params.toString();
-    window.history.replaceState(window.history.state, "", url);
-    setHistoryFilters((current) => ({ ...current, page }));
+    updateHistoryPageInUrl(page);
+    historyPageRef.current = page;
+    setHistoryPagination((current) => ({ ...current, page }));
   };
 
   const startEditingReading = (reading: ReadingHistoryRow) => {
@@ -565,7 +590,7 @@ export default function MeterReadingsPage() {
 
       toast.success("Alterações guardadas com sucesso.");
       cancelEditingReading();
-      await loadReadingHistory(historyPagination.page, historyFilters);
+      await loadReadingHistory(historyFilters);
 
       const metersResponse = await fetch("/api/admin/meters");
       if (metersResponse.ok) {
@@ -600,7 +625,7 @@ export default function MeterReadingsPage() {
       }
 
       toast.success(`Factura ${data.invoice.invoiceNumber} emitida.`);
-      await loadReadingHistory(historyPagination.page, historyFilters);
+      await loadReadingHistory(historyFilters);
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -688,7 +713,7 @@ export default function MeterReadingsPage() {
           const metersData = await metersRes.json();
           setMeters(metersData.meters);
         }
-        await loadReadingHistory(historyPagination.page, historyFilters);
+        await loadReadingHistory(historyFilters);
       } else {
         throw new Error("Erro ao registrar leitura");
       }
@@ -994,7 +1019,7 @@ export default function MeterReadingsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {historyRows.map((row) => {
+                  {visibleHistoryRows.map((row) => {
                     const isEditing = editingReadingId === row.id;
                     const isSaving = savingReadingId === row.id;
                     const hasInvoice = row.lockedByInvoice || row.invoices.some(
