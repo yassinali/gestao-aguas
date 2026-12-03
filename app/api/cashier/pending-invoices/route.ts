@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { NextResponse } from "next/server"
+import { Decimal } from "@prisma/client/runtime/library"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 
 export async function GET(request: Request) {
@@ -26,6 +27,7 @@ export async function GET(request: Request) {
         totalAmount: true,
         lateFeeAmount: true,
         isEstimated: true,
+        payments: { select: { amount: true } },
         contract:{
           include:{
             client:true,
@@ -37,11 +39,22 @@ export async function GET(request: Request) {
       },
     })
 
-    const formattedInvoices = invoices.map(({ contract, ...invoice }) => ({
-      ...invoice,
-      totalAmount: invoice.totalAmount.plus(invoice.lateFeeAmount),
-      clientName: contract.client.name,
-    }))
+    const formattedInvoices = invoices.map(({ contract, payments, ...invoice }) => {
+      const totalAmount = invoice.totalAmount.plus(invoice.lateFeeAmount)
+      const amountPaid = payments.reduce(
+        (total, payment) => total.plus(payment.amount),
+        new Decimal(0),
+      )
+      const remainingAmount = Decimal.max(totalAmount.minus(amountPaid), 0)
+
+      return {
+        ...invoice,
+        totalAmount: Number(totalAmount),
+        amountPaid: Number(amountPaid),
+        remainingAmount: Number(remainingAmount),
+        clientName: contract.client.name,
+      }
+    })
 
     return NextResponse.json({ invoices: formattedInvoices })
   } catch (error) {

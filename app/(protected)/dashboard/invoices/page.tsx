@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import {
   Card,
@@ -60,11 +60,26 @@ interface Invoice {
   isOverdue: boolean;
 }
 
-interface PaginationData {
-  currentPage: number;
-  totalPages: number;
-  totalCount: number;
-  limit: number;
+type InvoiceStatusFilter = "UNPAID" | "ALL" | "PENDING" | "PAID" | "OVERDUE";
+
+const INVOICE_PAGE_SIZE = 10;
+
+function isInvoiceStatusFilter(value: string | null): value is InvoiceStatusFilter {
+  return (
+    value === "UNPAID" ||
+    value === "ALL" ||
+    value === "PENDING" ||
+    value === "PAID" ||
+    value === "OVERDUE"
+  );
+}
+
+function updateInvoicesUrl(status: InvoiceStatusFilter, page: number) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("status", status);
+  if (page > 1) url.searchParams.set("page", String(page));
+  else url.searchParams.delete("page");
+  window.history.replaceState(window.history.state, "", url);
 }
 
 interface InvoiceSummary {
@@ -88,12 +103,14 @@ export default function InvoicesHistoryPage() {
   const { data: session } = useSessionData();
   const canViewInvoices =
     session?.user.role === "ADMIN" || session?.user.role === "CASHIER";
+  const userId = session?.user.id;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("UNPAID");
+  const [statusFilter, setStatusFilter] =
+    useState<InvoiceStatusFilter>("UNPAID");
   const [currentPage, setCurrentPage] = useState(1);
-  const [pagination, setPagination] = useState<PaginationData | null>(null);
   const [summary, setSummary] = useState<InvoiceSummary | null>(null);
+  const [isUrlInitialized, setIsUrlInitialized] = useState(false);
   const [invoicePreview, setInvoicePreview] =
     useState<AutomaticInvoicePreview | null>(null);
   const [isPreviewingInvoices, setIsPreviewingInvoices] = useState(false);
@@ -105,28 +122,44 @@ export default function InvoicesHistoryPage() {
 
     setIsLoading(true);
     try {
-      const response = await fetch(
-        `/api/admin/invoices/list?status=${statusFilter}&page=${currentPage}`,
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setInvoices(data.invoices || []);
-        setPagination(data.pagination);
-        setSummary(data.summary);
-      } else {
-        toast.error("Erro ao carregar facturas");
+      const response = await fetch("/api/admin/invoices/list?all=true", {
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Erro ao carregar facturas.");
       }
+      setInvoices(data.invoices || []);
+      setSummary(data.summary);
     } catch (error) {
       console.error("Error fetching invoices:", error);
-      toast.error("Erro ao carregar facturas");
+      toast.error(
+        error instanceof Error ? error.message : "Erro ao carregar facturas",
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [canViewInvoices, statusFilter, currentPage]);
+  }, [canViewInvoices]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("status");
+    const requestedPage = Number.parseInt(params.get("page") ?? "1", 10);
+    const initialStatus = isInvoiceStatusFilter(status) ? status : "UNPAID";
+    const initialPage =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
+    setStatusFilter(initialStatus);
+    setCurrentPage(initialPage);
+    updateInvoicesUrl(initialStatus, initialPage);
+    setIsUrlInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!userId || !canViewInvoices || !isUrlInitialized) return;
     void fetchInvoices();
-  }, [fetchInvoices]);
+  }, [userId, canViewInvoices, isUrlInitialized, fetchInvoices]);
 
   const handlePrepareAutomaticInvoices = async () => {
     setIsPreviewingInvoices(true);
@@ -208,16 +241,52 @@ export default function InvoicesHistoryPage() {
     overdue: summary?.overdue ?? 0,
   };
 
+  const filteredInvoices = useMemo(
+    () =>
+      invoices.filter((invoice) => {
+        if (statusFilter === "UNPAID") {
+          return invoice.status === "PENDING" || invoice.status === "OVERDUE";
+        }
+        if (statusFilter === "ALL") return true;
+        return invoice.status === statusFilter;
+      }),
+    [invoices, statusFilter],
+  );
+  const totalPages = Math.ceil(filteredInvoices.length / INVOICE_PAGE_SIZE);
+  const visibleInvoices = filteredInvoices.slice(
+    (currentPage - 1) * INVOICE_PAGE_SIZE,
+    currentPage * INVOICE_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    if (!isLoading && currentPage > Math.max(totalPages, 1)) {
+      const lastPage = Math.max(totalPages, 1);
+      setCurrentPage(lastPage);
+      updateInvoicesUrl(statusFilter, lastPage);
+    }
+  }, [currentPage, isLoading, statusFilter, totalPages]);
+
   const handleNextPage = () => {
-    if (pagination && currentPage < pagination.totalPages) {
-      setCurrentPage(currentPage + 1);
+    if (currentPage < totalPages) {
+      const nextPage = currentPage + 1;
+      setCurrentPage(nextPage);
+      updateInvoicesUrl(statusFilter, nextPage);
     }
   };
 
   const handlePreviousPage = () => {
     if (currentPage > 1) {
-      setCurrentPage(currentPage - 1);
+      const previousPage = currentPage - 1;
+      setCurrentPage(previousPage);
+      updateInvoicesUrl(statusFilter, previousPage);
     }
+  };
+
+  const handleStatusFilterChange = (value: string) => {
+    if (!isInvoiceStatusFilter(value)) return;
+    setStatusFilter(value);
+    setCurrentPage(1);
+    updateInvoicesUrl(value, 1);
   };
 
   return (
@@ -290,10 +359,7 @@ export default function InvoicesHistoryPage() {
         <div className="w-48">
           <Select
             value={statusFilter}
-            onValueChange={(value) => {
-              setStatusFilter(value);
-              setCurrentPage(1);
-            }}
+            onValueChange={handleStatusFilterChange}
           >
             <SelectTrigger>
               <SelectValue placeholder="Filtrar por estado..." />
@@ -313,7 +379,15 @@ export default function InvoicesHistoryPage() {
       <Card>
         <CardHeader>
           <CardTitle>
-            {statusFilter === "UNPAID" ? "Facturas por pagar" : "Todas as Facturas"}
+            {statusFilter === "UNPAID"
+              ? "Facturas por pagar"
+              : statusFilter === "PENDING"
+                ? "Facturas pendentes"
+                : statusFilter === "PAID"
+                  ? "Facturas pagas"
+                  : statusFilter === "OVERDUE"
+                    ? "Facturas atrasadas"
+                    : "Todas as facturas"}
           </CardTitle>
           <CardDescription>
             {statusFilter === "UNPAID"
@@ -324,7 +398,7 @@ export default function InvoicesHistoryPage() {
         <CardContent>
           {isLoading ? (
             <div className="text-center py-8">Carregando facturas...</div>
-          ) : invoices.length === 0 ? (
+          ) : filteredInvoices.length === 0 ? (
             <div className="text-center py-8">
               {statusFilter === "UNPAID"
                 ? "Não há facturas por pagar nesta empresa."
@@ -347,7 +421,7 @@ export default function InvoicesHistoryPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {invoices.map((invoice) => (
+                    {visibleInvoices.map((invoice) => (
                       <TableRow
                         key={invoice.id}
                         className={invoice.isOverdue ? "bg-red-50" : ""}
@@ -422,8 +496,8 @@ export default function InvoicesHistoryPage() {
 
               <div className="flex items-center justify-between mt-6 pt-6 border-t">
                 <div className="text-sm text-neutral-medium">
-                  Página {pagination?.currentPage} de {pagination?.totalPages} (
-                  {pagination?.totalCount} registos)
+                  {filteredInvoices.length} registos · Página {currentPage} de{" "}
+                  {Math.max(totalPages, 1)}
                 </div>
                 <div className="flex gap-2">
                   <Button
@@ -440,9 +514,7 @@ export default function InvoicesHistoryPage() {
                     variant="outline"
                     size="sm"
                     onClick={handleNextPage}
-                    disabled={
-                      pagination ? currentPage >= pagination.totalPages : false
-                    } // <-- aqui
+                    disabled={currentPage >= totalPages}
                     className="gap-1"
                   >
                     Próximo

@@ -47,6 +47,8 @@ interface Invoice {
   invoiceNumber: string;
   clientName: string;
   totalAmount: number;
+  amountPaid: number;
+  remainingAmount: number;
   status: string;
 }
 
@@ -68,7 +70,7 @@ const PAYMENT_METHODS = [
   { value: "CASH", label: "Dinheiro" },
   { value: "CARD", label: "Cartão" },
   { value: "BANK_TRANSFER", label: "Transferência Bancária" },
-  { value: "EMOLA", label: "Emola" },
+  { value: "EMOLA", label: "E-Mola" },
   { value: "MPESA", label: "M-Pesa" },
 ];
 
@@ -126,7 +128,7 @@ export default function PaymentsPage() {
     setSelectedInvoiceData(invoice);
     setFormData({
       ...formData,
-      amount: invoice ? invoice.totalAmount : 0,
+      amount: invoice ? invoice.remainingAmount : 0,
     });
   };
 
@@ -137,9 +139,9 @@ export default function PaymentsPage() {
     }
 
     const amount = Number(formData.amount);
-    if (selectedInvoiceData && amount > selectedInvoiceData.totalAmount) {
+    if (selectedInvoiceData && amount > selectedInvoiceData.remainingAmount) {
       toast(
-        `O valor excede o total da fatura de ${selectedInvoiceData.totalAmount} MT`
+        `O valor excede o saldo em aberto de ${selectedInvoiceData.remainingAmount} MT`
       );
       return;
     }
@@ -158,9 +160,10 @@ export default function PaymentsPage() {
         }),
       });
 
-      if (!response.ok) throw new Error("Failed to record payment");
-
       const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Falha ao registar pagamento.");
+      }
 
       setFormData({
         amount: 0,
@@ -186,7 +189,9 @@ export default function PaymentsPage() {
       toast(`Pagamento registado! Recibo: ${data.payment.receiptNumber}`);
     } catch (error) {
       console.error("Error recording payment:", error);
-      toast("Falha ao registar pagamento");
+      toast(
+        error instanceof Error ? error.message : "Falha ao registar pagamento",
+      );
     } finally {
       setIsRecording(false);
     }
@@ -257,8 +262,11 @@ export default function PaymentsPage() {
                     {invoices.length > 0 ? (
                       invoices.map((inv) => (
                         <SelectItem key={inv.id} value={inv.id}>
-                          {inv.invoiceNumber} - {inv.clientName} (
-                          {inv.totalAmount} MT)
+                          {inv.invoiceNumber} - {inv.clientName} (Saldo:{" "}
+                          {inv.remainingAmount.toLocaleString("pt-MZ", {
+                            minimumFractionDigits: 2,
+                          })}{" "}
+                          MT)
                         </SelectItem>
                       ))
                     ) : (
@@ -270,34 +278,59 @@ export default function PaymentsPage() {
                 </Select>
               </div>
 
-              {/* Total da fatura */}
+              {/* Saldo da fatura */}
               {selectedInvoiceData && (
                 <div className="bg-neutral-light p-3 rounded-lg">
-                  <p className="text-sm">Total da Fatura</p>
-                  <p className="text-lg font-semibold text-neutral-dark">
-                    {selectedInvoiceData.totalAmount.toLocaleString("pt-PT", {
-                      minimumFractionDigits: 2,
-                    })}{" "}
-                    MT
-                  </p>
+                  <div className="flex justify-between text-sm">
+                    <span>Total da fatura</span>
+                    <span>
+                      {selectedInvoiceData.totalAmount.toLocaleString("pt-MZ", {
+                        minimumFractionDigits: 2,
+                      })}{" "}
+                      MT
+                    </span>
+                  </div>
+                  <div className="mt-1 flex justify-between text-sm">
+                    <span>Já pago</span>
+                    <span>
+                      {selectedInvoiceData.amountPaid.toLocaleString("pt-MZ", {
+                        minimumFractionDigits: 2,
+                      })}{" "}
+                      MT
+                    </span>
+                  </div>
+                  <div className="mt-1 flex justify-between font-semibold text-neutral-dark">
+                    <span>Saldo em aberto</span>
+                    <span>
+                      {selectedInvoiceData.remainingAmount.toLocaleString("pt-MZ", {
+                        minimumFractionDigits: 2,
+                      })}{" "}
+                      MT
+                    </span>
+                  </div>
                 </div>
               )}
 
               {/* Valor a pagar */}
               <div>
-                <Label htmlFor="amount">Valor (MT)</Label>
+                <Label htmlFor="amount">Valor a pagar (MT)</Label>
                 <Input
                   id="amount"
                   type="number"
+                  min="0.01"
+                  max={selectedInvoiceData?.remainingAmount}
                   step="0.01"
                   value={formData.amount}
                   onChange={(e) =>
                     setFormData({ ...formData, amount: Number(e.target.value) })
                   }
-                  
                   placeholder="0,00"
-                  disabled
+                  disabled={!selectedInvoice}
                 />
+                <p className="mt-1 text-xs text-neutral-medium">
+                  Pode registar um pagamento parcial. A factura só será marcada
+                  como paga quando o saldo chegar a zero.
+                </p>
               </div>
 
               {/* Método de pagamento */}

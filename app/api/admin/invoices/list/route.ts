@@ -15,6 +15,7 @@ export async function GET(request: Request) {
     if (!companyId) return NextResponse.json({ error: "Seleccione uma empresa." }, { status: 400 })
 
     const { searchParams } = new URL(request.url);
+    const loadAll = searchParams.get("all") === "true";
     const statusParam = searchParams.get("status");
     const pageParam = searchParams.get("page");
     const page = pageParam ? Number.parseInt(pageParam, 10) : 1;
@@ -71,8 +72,7 @@ export async function GET(request: Request) {
           },
         },
         orderBy: { issuanceDate: "desc" },
-        skip,
-        take: limit,
+        ...(!loadAll && { skip, take: limit }),
       }),
       prisma.invoice.count({
         where: whereClause,

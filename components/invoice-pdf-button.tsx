@@ -50,6 +50,14 @@ export function InvoicePDFButton({
       const html = await response.text()
       printWindow.document.write(html)
       printWindow.document.close()
+      const logo =
+        printWindow.document.querySelector<HTMLImageElement>(".company-logo")
+      if (logo?.src.startsWith("data:image/") && !logo.complete) {
+        await new Promise<void>((resolve) => {
+          logo.addEventListener("load", () => resolve(), { once: true })
+          logo.addEventListener("error", () => resolve(), { once: true })
+        })
+      }
       printWindow.focus()
       printWindow.print()
 

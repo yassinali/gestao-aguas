@@ -89,6 +89,7 @@ export async function PUT(request: Request) {
         acceptBankTransfer: true,
         bankName: true,
         bankAccount: true,
+        logo: true,
       },
     })
     const hasInvalidCurrentContact = Boolean(
@@ -175,6 +176,50 @@ export async function PUT(request: Request) {
     ) {
       return NextResponse.json({ error: "Bank details required for bank transfers" }, { status: 400 })
     }
+    if (
+      body.acceptEmola === true &&
+      (typeof body.emolaNumber !== "string" || !body.emolaNumber.trim())
+    ) {
+      return NextResponse.json(
+        { error: "Indique o número de telefone para pagamentos por e-Mola." },
+        { status: 400 },
+      )
+    }
+    if (
+      body.acceptMpesa === true &&
+      (typeof body.mpesaNumber !== "string" || !body.mpesaNumber.trim())
+    ) {
+      return NextResponse.json(
+        { error: "Indique o número de telefone para pagamentos por M-Pesa." },
+        { status: 400 },
+      )
+    }
+
+    if (body.logo !== undefined && body.logo !== currentCompany?.logo) {
+      if (body.logo !== null && typeof body.logo !== "string") {
+        return NextResponse.json({ error: "O logótipo é inválido." }, { status: 400 })
+      }
+      if (typeof body.logo === "string") {
+        const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(body.logo)
+        if (!match) {
+          return NextResponse.json(
+            { error: "Carregue um logótipo PNG, JPG ou WebP válido." },
+            { status: 400 },
+          )
+        }
+        const decoded = Buffer.from(match[1], "base64")
+        if (
+          decoded.length === 0 ||
+          decoded.length > 1024 * 1024 ||
+          decoded.toString("base64") !== match[1]
+        ) {
+          return NextResponse.json(
+            { error: "O logótipo deve ter no máximo 1 MB." },
+            { status: 400 },
+          )
+        }
+      }
+    }
 
     const billingDay = Number(body.billingDay)
     const estimatedInvoiceSampleSize = Number(body.estimatedInvoiceSampleSize)
@@ -223,6 +268,15 @@ export async function PUT(request: Request) {
         bankName: body.bankName || null,
         bankAccount: body.bankAccount || null,
         bankCode: body.bankCode || null,
+        emolaNumber:
+          typeof body.emolaNumber === "string" && body.emolaNumber.trim()
+            ? body.emolaNumber.trim()
+            : null,
+        mpesaNumber:
+          typeof body.mpesaNumber === "string" && body.mpesaNumber.trim()
+            ? body.mpesaNumber.trim()
+            : null,
+        ...(body.logo !== undefined && { logo: body.logo }),
       },
     })
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Ban, Edit, ExternalLink } from "lucide-react";
+import {
+  Ban,
+  ChevronLeft,
+  ChevronRight,
+  Edit,
+  ExternalLink,
+} from "lucide-react";
 import { toast } from "sonner";
 
 interface Meter {
@@ -62,10 +68,28 @@ interface Meter {
   };
 }
 
+type MeterFilterStatus = "all" | "active" | "replaced";
+
+const METER_PAGE_SIZE = 10;
+
+function isMeterFilterStatus(value: string | null): value is MeterFilterStatus {
+  return value === "all" || value === "active" || value === "replaced";
+}
+
+function updateMetersUrl(tab: MeterFilterStatus, page: number) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("tab", tab);
+  if (page > 1) url.searchParams.set("page", String(page));
+  else url.searchParams.delete("page");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 
 export default function MetersPage() {
   const { data: session } = useSessionData();
   const router = useRouter();
+  const userId = session?.user?.id;
+  const userRole = session?.user?.role;
   const [meters, setMeters] = useState<Meter[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -74,28 +98,48 @@ export default function MetersPage() {
   const [editFormData, setEditFormData] = useState({
     status: "ACTIVE",
   });
-  const [filterStatus, setFilterStatus] = useState<
-    "all" | "active" | "replaced"
-  >("all");
+  const [filterStatus, setFilterStatus] =
+    useState<MeterFilterStatus>("all");
+  const [currentPage, setCurrentPage] = useState(1);
 
-  useEffect(() => {
-    if (session?.user.role !== "ADMIN") return;
-    fetchMeters();
-  }, [session]);
-
-  const fetchMeters = async () => {
+  const fetchMeters = useCallback(async () => {
     try {
       const response = await fetch("/api/admin/meters");
-      if (response.ok) {
-        const data = await response.json();
-        setMeters(data.meters);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível carregar os contadores.");
       }
+      setMeters(data.meters);
     } catch (error) {
       console.error("Failed to fetch meters:", error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível carregar os contadores.",
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    const requestedPage = Number.parseInt(params.get("page") ?? "1", 10);
+    const initialTab = isMeterFilterStatus(tabParam) ? tabParam : "all";
+    const initialPage =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
+    setFilterStatus(initialTab);
+    setCurrentPage(initialPage);
+    updateMetersUrl(initialTab, initialPage);
+  }, []);
+
+  useEffect(() => {
+    if (!userId || userRole !== "ADMIN") return;
+    void fetchMeters();
+  }, [userId, userRole, fetchMeters]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -148,14 +192,44 @@ export default function MetersPage() {
     }
   };
 
-  const filteredMeters =
-    meters?.filter((meter) => {
-      if (!meter) return false;
-      if (filterStatus === "all") return true;
-      if (filterStatus === "active") return meter.isCurrentMeter;
-      if (filterStatus === "replaced") return !meter.isCurrentMeter;
-      return true;
-    }) || [];
+  const filteredMeters = useMemo(
+    () =>
+      meters.filter((meter) => {
+        if (filterStatus === "all") return true;
+        if (filterStatus === "active") {
+          return meter.isCurrentMeter && meter.status === "ACTIVE";
+        }
+        return !meter.isCurrentMeter;
+      }),
+    [filterStatus, meters],
+  );
+  const activeMeterCount = meters.filter(
+    (meter) => meter.isCurrentMeter && meter.status === "ACTIVE",
+  ).length;
+  const totalPages = Math.ceil(filteredMeters.length / METER_PAGE_SIZE);
+  const visibleMeters = filteredMeters.slice(
+    (currentPage - 1) * METER_PAGE_SIZE,
+    currentPage * METER_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    if (!isLoading && currentPage > Math.max(totalPages, 1)) {
+      const lastPage = Math.max(totalPages, 1);
+      setCurrentPage(lastPage);
+      updateMetersUrl(filterStatus, lastPage);
+    }
+  }, [currentPage, filterStatus, isLoading, totalPages]);
+
+  const handleFilterChange = (status: MeterFilterStatus) => {
+    setFilterStatus(status);
+    setCurrentPage(1);
+    updateMetersUrl(status, 1);
+  };
+
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page);
+    updateMetersUrl(filterStatus, page);
+  };
 
   return (
     <div className="p-8 space-y-6">
@@ -173,19 +247,19 @@ export default function MetersPage() {
       <div className="flex gap-2">
         <Button
           variant={filterStatus === "all" ? "default" : "outline"}
-          onClick={() => setFilterStatus("all")}
+          onClick={() => handleFilterChange("all")}
         >
           Todos ({meters.length})
         </Button>
         <Button
           variant={filterStatus === "active" ? "default" : "outline"}
-          onClick={() => setFilterStatus("active")}
+          onClick={() => handleFilterChange("active")}
         >
-          Activos ({meters.filter((m) => m.isCurrentMeter).length})
+          Activos ({activeMeterCount})
         </Button>
         <Button
           variant={filterStatus === "replaced" ? "default" : "outline"}
-          onClick={() => setFilterStatus("replaced")}
+          onClick={() => handleFilterChange("replaced")}
         >
           Histórico ({meters.filter((m) => !m.isCurrentMeter).length})
         </Button>
@@ -218,24 +292,25 @@ export default function MetersPage() {
               {filterStatus === "replaced" && "Nenhum contador no histórico"}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nº Contador</TableHead>
-                    <TableHead>Nº Série</TableHead>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Última Leitura</TableHead>
-                    <TableHead>Data de Instalação</TableHead>
-                    {filterStatus !== "active" && (
-                      <TableHead>Data de Substituição</TableHead>
-                    )}
-                    <TableHead className="text-right">Acções</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredMeters.map((meter) => (
+            <>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Nº Contador</TableHead>
+                      <TableHead>Nº Série</TableHead>
+                      <TableHead>Cliente</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead>Última Leitura</TableHead>
+                      <TableHead>Data de Instalação</TableHead>
+                      {filterStatus !== "active" && (
+                        <TableHead>Data de Substituição</TableHead>
+                      )}
+                      <TableHead className="text-right">Acções</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleMeters.map((meter) => (
                     <TableRow key={meter.id}>
                       <TableCell className="font-medium">
                         {meter.meterNumber}
@@ -313,10 +388,39 @@ export default function MetersPage() {
                             }
                       </TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-neutral-medium">
+                  {filteredMeters.length} registos · Página {currentPage} de{" "}
+                  {Math.max(totalPages, 1)}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage <= 1}
+                    onClick={() => handlePageChange(currentPage - 1)}
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Anterior
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => handlePageChange(currentPage + 1)}
+                  >
+                    Seguinte
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

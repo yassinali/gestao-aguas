@@ -113,6 +113,8 @@ export async function GET(request: Request) {
             acceptBankTransfer: true,
             acceptEmola: true,
             acceptMpesa: true,
+            emolaNumber: true,
+            mpesaNumber: true,
           },
         },
       },
@@ -246,8 +248,12 @@ export async function GET(request: Request) {
       invoice.company.acceptCash ? "Dinheiro" : null,
       invoice.company.acceptCard ? "Cartão" : null,
       invoice.company.acceptBankTransfer ? "Transferência bancária" : null,
-      invoice.company.acceptEmola ? "e-Mola" : null,
-      invoice.company.acceptMpesa ? "M-Pesa" : null,
+      invoice.company.acceptEmola
+        ? `e-Mola${invoice.company.emolaNumber ? `: ${invoice.company.emolaNumber}` : ""}`
+        : null,
+      invoice.company.acceptMpesa
+        ? `M-Pesa${invoice.company.mpesaNumber ? `: ${invoice.company.mpesaNumber}` : ""}`
+        : null,
     ].filter((method): method is string => method !== null);
     const logoSource = getSafeImageSource(invoice.company.logo);
     const companyLogo = logoSource

@@ -142,6 +142,8 @@ model Company {
   bankName    String?
   bankAccount String?
   bankCode    String?
+  emolaNumber String?
+  mpesaNumber String?
 
   // Pricing
   minimumCharge      Decimal @default(300)

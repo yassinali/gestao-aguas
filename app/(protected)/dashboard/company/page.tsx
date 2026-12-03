@@ -45,9 +45,12 @@ interface CompanySettings {
   acceptBankTransfer: boolean;
   acceptEmola: boolean;
   acceptMpesa: boolean;
+  emolaNumber?: string | null;
+  mpesaNumber?: string | null;
   bankName?: string;
   bankAccount?: string;
   bankCode?: string;
+  logo?: string | null;
 }
 
 export default function CompanyPage() {
@@ -156,6 +159,31 @@ export default function CompanyPage() {
     );
   };
 
+  const handleLogoUpload = (file?: File) => {
+    if (!settings || !file) return;
+    if (file.size > 1024 * 1024) {
+      toast.error("O logótipo deve ter no máximo 1 MB.");
+      return;
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      toast.error("Use um ficheiro PNG, JPG ou WebP.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        toast.error("Não foi possível ler o ficheiro do logótipo.");
+        return;
+      }
+      handleSettingsChange({ ...settings, logo: reader.result });
+    };
+    reader.onerror = () => {
+      toast.error("Não foi possível ler o ficheiro do logótipo.");
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSave = async () => {
     if (!settings) return;
 
@@ -195,6 +223,14 @@ export default function CompanyPage() {
       toast(
         "Indique o nome do banco e número de conta para transferência bancária"
       );
+      return;
+    }
+    if (settings.acceptEmola && !settings.emolaNumber?.trim()) {
+      toast.error("Indique o número de telefone para pagamentos por e-Mola.");
+      return;
+    }
+    if (settings.acceptMpesa && !settings.mpesaNumber?.trim()) {
+      toast.error("Indique o número de telefone para pagamentos por M-Pesa.");
       return;
     }
 
@@ -273,8 +309,10 @@ export default function CompanyPage() {
     settings.acceptCash && "Dinheiro",
     settings.acceptCard && "Cartão",
     settings.acceptBankTransfer && "Transferência Bancária",
-    settings.acceptEmola && "E-Mola",
-    settings.acceptMpesa && "M-Pesa",
+    settings.acceptEmola &&
+      `E-Mola${settings.emolaNumber ? ` (${settings.emolaNumber})` : ""}`,
+    settings.acceptMpesa &&
+      `M-Pesa${settings.mpesaNumber ? ` (${settings.mpesaNumber})` : ""}`,
   ].filter(Boolean);
 
   return (
@@ -469,6 +507,55 @@ export default function CompanyPage() {
                     }
                     placeholder="Maputo"
                   />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Logótipo das facturas</CardTitle>
+              <CardDescription>
+                Carregue uma imagem PNG, JPG ou WebP até 1 MB. O logótipo será
+                guardado nas definições e apresentado nas facturas.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                {settings.logo ? (
+                  <img
+                    src={settings.logo}
+                    alt={`Logótipo de ${settings.name}`}
+                    className="max-h-24 max-w-48 rounded border bg-white p-2 object-contain"
+                  />
+                ) : (
+                  <div className="flex h-24 w-48 items-center justify-center rounded border border-dashed text-sm text-neutral-medium">
+                    Sem logótipo
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="company-logo">Escolher imagem</Label>
+                  <Input
+                    id="company-logo"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      handleLogoUpload(file);
+                    }}
+                  />
+                  {settings.logo && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        handleSettingsChange({ ...settings, logo: null })
+                      }
+                    >
+                      Remover logótipo
+                    </Button>
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -810,6 +897,24 @@ export default function CompanyPage() {
                     </p>
                   </div>
                 </div>
+                {settings.acceptEmola && (
+                  <div className="pl-9">
+                    <Label htmlFor="emolaNumber">Número e-Mola *</Label>
+                    <Input
+                      id="emolaNumber"
+                      type="tel"
+                      inputMode="tel"
+                      value={settings.emolaNumber || ""}
+                      onChange={(event) =>
+                        handleSettingsChange({
+                          ...settings,
+                          emolaNumber: event.target.value,
+                        })
+                      }
+                      placeholder="+258 84 123 4567"
+                    />
+                  </div>
+                )}
                 <div className="flex items-center gap-3">
                   <Checkbox
                     id="mpesa"
@@ -833,6 +938,24 @@ export default function CompanyPage() {
                     </p>
                   </div>
                 </div>
+                {settings.acceptMpesa && (
+                  <div className="pl-9">
+                    <Label htmlFor="mpesaNumber">Número M-Pesa *</Label>
+                    <Input
+                      id="mpesaNumber"
+                      type="tel"
+                      inputMode="tel"
+                      value={settings.mpesaNumber || ""}
+                      onChange={(event) =>
+                        handleSettingsChange({
+                          ...settings,
+                          mpesaNumber: event.target.value,
+                        })
+                      }
+                      placeholder="+258 84 123 4567"
+                    />
+                  </div>
+                )}
               </div>
 
               {settings.acceptBankTransfer && (
