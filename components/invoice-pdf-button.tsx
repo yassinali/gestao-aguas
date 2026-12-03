@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { addLogoToPdf, prepareLogoForPdf } from "@/lib/pdf-logo"
 
 interface InvoicePDFButtonProps {
   invoiceId: string
@@ -99,13 +100,21 @@ export function InvoicePDFButton({
         throw new Error(companyData.error || "Não foi possível carregar os dados da empresa.");
       }
 
-      const payments = paymentsData.payments;
+      const payments: {
+        receiptNumber: string;
+        amount: number | string;
+        paymentMethod: string;
+        paymentReference: string | null;
+        paymentDate: string;
+        client: { name: string };
+      }[] = paymentsData.payments;
       if (!Array.isArray(payments) || payments.length === 0) {
         throw new Error("Não foram encontrados pagamentos para esta factura.");
       }
 
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+      const companyLogo = await prepareLogoForPdf(companyData.company.logo);
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
       const margin = 20;
@@ -131,23 +140,22 @@ export function InvoicePDFButton({
           maximumFractionDigits: 2,
         })} MT`;
 
-      payments.forEach((payment: {
-        receiptNumber: string;
-        amount: number | string;
-        paymentMethod: string;
-        paymentReference: string | null;
-        paymentDate: string;
-        client: { name: string };
-      }, index: number) => {
+      for (const [index, payment] of payments.entries()) {
         if (index > 0) pdf.addPage();
 
         pdf.setFillColor(...colors.green);
         pdf.roundedRect(margin, 12, contentWidth, 2, 1, 1, "F");
 
+        addLogoToPdf(pdf, companyLogo, {
+          x: margin,
+          y: 16,
+          width: 20,
+          height: 16,
+        });
         pdf.setTextColor(...colors.ink);
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(17);
-        pdf.text(companyData.company.name, pageWidth / 2, 26, { align: "center" });
+        pdf.text(companyData.company.name, margin + 25, 25);
 
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(8.5);
@@ -158,9 +166,11 @@ export function InvoicePDFButton({
           companyData.company.email,
         ].filter(Boolean).join(" · ");
         if (companyInfo) {
-          pdf.text(pdf.splitTextToSize(companyInfo, contentWidth), pageWidth / 2, 33, {
-            align: "center",
-          });
+          pdf.text(
+            pdf.splitTextToSize(companyInfo, contentWidth - 25),
+            margin + 25,
+            32,
+          );
         }
 
         pdf.setDrawColor(...colors.border);
@@ -277,7 +287,7 @@ export function InvoicePDFButton({
           footerY,
           { align: "center" }
         );
-      });
+      }
 
       pdf.autoPrint({ variant: "javascript" });
       const pdfUrl = URL.createObjectURL(pdf.output("blob"));

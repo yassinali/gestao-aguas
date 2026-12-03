@@ -38,7 +38,10 @@ export async function PUT(
 
     const meter = await prisma.meter.update({
       where: { id: existingMeter.id },
-      data: { status },
+      data: {
+        status,
+        ...(status === "ACTIVE" && { cutConfirmedAt: null }),
+      },
     })
 
     return NextResponse.json({ meter })

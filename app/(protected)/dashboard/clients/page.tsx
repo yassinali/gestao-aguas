@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +51,21 @@ interface Meter {
   status: string;
   installationDate: string;
   isCurrentMeter: boolean;
+  cutConfirmedAt: string | null;
+}
+
+interface ClientCutNotice {
+  id: string;
+  source: "AUTOMATIC" | "EXCEL_IMPORT";
+  status: "PENDING" | "DELIVERED" | "RESOLVED";
+  createdAt: string;
+}
+
+interface ClientCutOrder {
+  id: string;
+  status: "PENDING" | "COMPLETED" | "CANCELED";
+  createdAt: string;
+  meter: { meterNumber: string };
 }
 
 interface Client {
@@ -62,6 +77,8 @@ interface Client {
   isActive: boolean;
   connectionDate: string;
   hasLinkedRecords: boolean;
+  cutNotices: ClientCutNotice[];
+  cutOrders: ClientCutOrder[];
   contracts: {
     id: string;
     contractNumber: number;
@@ -69,8 +86,74 @@ interface Client {
   }[]; // 👈 AGORA É ARRAY
 }
 
+type ClientsTab = "all" | "cut-related" | "cut-confirmed";
+
+const CLIENT_PAGE_SIZE = 10;
+
+function isClientsTab(value: string | null): value is ClientsTab {
+  return value === "all" || value === "cut-related" || value === "cut-confirmed";
+}
+
+function updateClientsUrl(tab: ClientsTab, page: number, search: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("tab", tab);
+  if (page > 1) url.searchParams.set("page", String(page));
+  else url.searchParams.delete("page");
+  if (search.trim()) url.searchParams.set("search", search.trim());
+  else url.searchParams.delete("search");
+  window.history.replaceState(window.history.state, "", url);
+}
+
+function getClientCutFlags(client: Client) {
+  const hasCutNotice = client.cutNotices.some(
+    (notice) => notice.status !== "RESOLVED",
+  );
+  const hasCutOrder = client.cutOrders.some(
+    (order) => order.status !== "CANCELED",
+  );
+  const hasAutomaticNotice = client.cutNotices.some(
+    (notice) => notice.source === "AUTOMATIC",
+  );
+  const hasConfirmedCut = client.contracts.some((contract) =>
+    contract.meters.some(
+      (meter) =>
+        Boolean(meter.cutConfirmedAt) ||
+        (hasAutomaticNotice &&
+          meter.isCurrentMeter &&
+          meter.status === "INACTIVE"),
+    ),
+  );
+
+  return { hasCutNotice, hasCutOrder, hasConfirmedCut };
+}
+
+function matchesClientSearch(client: Client, search: string) {
+  const term = search
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase();
+  if (!term) return true;
+
+  const values = [
+    client.name,
+    ...client.contracts.map((contract) => contract.contractNumber),
+    ...client.contracts.flatMap((contract) =>
+      contract.meters.map((meter) => meter.meterNumber),
+    ),
+    ...client.cutOrders.map((order) => order.meter.meterNumber),
+  ];
+  return values.some((value) =>
+    String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase().includes(term),
+  );
+}
+
 export default function ClientsPage() {
   const { data: session } = useSessionData();
+  const userId = session?.user?.id;
+  const companyId = session?.user?.companyId;
+  const userRole = session?.user?.role;
   const [clients, setClients] = useState<Client[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -81,9 +164,9 @@ export default function ClientsPage() {
   const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [activeTab, setActiveTab] = useState<ClientsTab>("all");
+  const [isUrlInitialized, setIsUrlInitialized] = useState(false);
   const [isNewMeter, setIsNewMeter] = useState(true);
-  const [total, setTotal] = useState(0);
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -95,39 +178,107 @@ export default function ClientsPage() {
     currentReading: "0",
   });
 
-  useEffect(() => {
-    if (session?.user.role !== "ADMIN") return;
-    fetchClients(1, "");
-  }, [session]);
-
-  const fetchClients = async (page: number, search: string) => {
+  const fetchClients = useCallback(async () => {
     try {
       setIsLoading(true);
-      const params = new URLSearchParams();
-      params.append("page", page.toString());
-      if (search) params.append("search", search);
-
-      const response = await fetch(`/api/admin/clients?${params}`);
-      if (response.ok) {
-        const data = await response.json();
-        setClients(data.clients || []);
-        setCurrentPage(data.page);
-        setTotalPages(data.totalPages);
-        setTotal(data.total);
+      const response = await fetch("/api/admin/clients?all=true", {
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível carregar os clientes.");
       }
+      setClients(data.clients || []);
     } catch (error) {
       console.error("Failed to fetch clients:", error);
-      toast("Erro ao carregar clientes");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível carregar os clientes.",
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    const requestedPage = Number.parseInt(params.get("page") ?? "1", 10);
+    const initialTab = isClientsTab(tabParam) ? tabParam : "all";
+    const initialPage =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
+    const initialSearch = params.get("search") ?? "";
+    setActiveTab(initialTab);
+    setCurrentPage(initialPage);
+    setSearchQuery(initialSearch);
+    updateClientsUrl(initialTab, initialPage, initialSearch);
+    setIsUrlInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!userId || userRole !== "ADMIN" || !isUrlInitialized) return;
+    void fetchClients();
+  }, [companyId, fetchClients, isUrlInitialized, userId, userRole]);
 
   const handleSearch = (value: string) => {
     setSearchQuery(value);
     setCurrentPage(1);
-    fetchClients(1, value);
+    setExpandedClientId(null);
+    updateClientsUrl(activeTab, 1, value);
   };
+
+  const handleTabChange = (tab: ClientsTab) => {
+    setActiveTab(tab);
+    setCurrentPage(1);
+    setExpandedClientId(null);
+    updateClientsUrl(tab, 1, searchQuery);
+  };
+
+  const handlePageChange = (page: number) => {
+    setCurrentPage(page);
+    updateClientsUrl(activeTab, page, searchQuery);
+  };
+
+  const cutRelatedClients = useMemo(
+    () =>
+      clients.filter((client) => {
+        const flags = getClientCutFlags(client);
+        return flags.hasCutNotice || flags.hasCutOrder || flags.hasConfirmedCut;
+      }),
+    [clients],
+  );
+  const confirmedCutClients = useMemo(
+    () =>
+      clients.filter((client) => getClientCutFlags(client).hasConfirmedCut),
+    [clients],
+  );
+  const filteredClients = useMemo(() => {
+    const tabClients =
+      activeTab === "cut-related"
+        ? cutRelatedClients
+        : activeTab === "cut-confirmed"
+          ? confirmedCutClients
+          : clients;
+    return tabClients.filter((client) =>
+      matchesClientSearch(client, searchQuery),
+    );
+  }, [activeTab, clients, confirmedCutClients, cutRelatedClients, searchQuery]);
+  const totalPages = Math.ceil(filteredClients.length / CLIENT_PAGE_SIZE);
+  const visibleClients = filteredClients.slice(
+    (currentPage - 1) * CLIENT_PAGE_SIZE,
+    currentPage * CLIENT_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    if (!isLoading && currentPage > Math.max(totalPages, 1)) {
+      const lastPage = Math.max(totalPages, 1);
+      setCurrentPage(lastPage);
+      updateClientsUrl(activeTab, lastPage, searchQuery);
+    }
+  }, [activeTab, currentPage, isLoading, searchQuery, totalPages]);
 
   const handleToggleNewMeter = (checked: boolean) => {
     setIsNewMeter(checked);
@@ -177,8 +328,7 @@ export default function ClientsPage() {
       });
 
       if (response.ok) {
-        const data = await response.json();
-        fetchClients(currentPage, searchQuery);
+        void fetchClients();
         setFormData({
           name: "",
           email: "",
@@ -243,7 +393,7 @@ export default function ClientsPage() {
       });
 
       if (response.ok) {
-        fetchClients(currentPage, searchQuery);
+        void fetchClients();
         setIsEditDialogOpen(false);
         setEditingClient(null);
         toast("Cliente actualizado com sucesso");
@@ -268,7 +418,7 @@ export default function ClientsPage() {
       });
 
       if (response.ok) {
-        fetchClients(currentPage, searchQuery);
+        void fetchClients();
         toast("Cliente eliminado com sucesso");
       } else {
         const result = await response.json().catch(() => null);
@@ -439,16 +589,56 @@ export default function ClientsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Todos os Clientes</CardTitle>
+          <CardTitle>
+            {activeTab === "all"
+              ? "Todos os Clientes"
+              : activeTab === "cut-related"
+                ? "Clientes com avisos ou ordens de corte"
+                : "Clientes com corte confirmado"}
+          </CardTitle>
           <CardDescription>
-            Lista de clientes e seus contadores activos
+            Consulte clientes, avisos e ordens de corte. A confirmação de corte
+            identifica os clientes cujo contador foi desligado.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="Filtrar clientes"
+            className="flex flex-wrap gap-2"
+          >
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "all"}
+              variant={activeTab === "all" ? "default" : "outline"}
+              onClick={() => handleTabChange("all")}
+            >
+              Todos ({clients.length})
+            </Button>
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "cut-related"}
+              variant={activeTab === "cut-related" ? "default" : "outline"}
+              onClick={() => handleTabChange("cut-related")}
+            >
+              Avisos / ordens ({cutRelatedClients.length})
+            </Button>
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "cut-confirmed"}
+              variant={activeTab === "cut-confirmed" ? "default" : "outline"}
+              onClick={() => handleTabChange("cut-confirmed")}
+            >
+              Cortados confirmados ({confirmedCutClients.length})
+            </Button>
+          </div>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
-              placeholder="Pesquisar por nome ou número de contrato..."
+              placeholder="Pesquisar por nome, contrato ou contador..."
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               className="pl-10"
@@ -457,17 +647,23 @@ export default function ClientsPage() {
 
           {isLoading ? (
             <div className="text-center py-8">Carregando clientes...</div>
-          ) : clients.length === 0 ? (
-            <div className="text-center py-8">Nenhum cliente encontrado</div>
+          ) : filteredClients.length === 0 ? (
+            <div className="text-center py-8">
+              {activeTab === "cut-confirmed"
+                ? "Nenhum cliente com corte confirmado encontrado."
+                : activeTab === "cut-related"
+                  ? "Nenhum cliente com aviso ou ordem de corte encontrado."
+                  : "Nenhum cliente encontrado."}
+            </div>
           ) : (
             <>
               <div className="text-sm text-gray-500 mb-4">
-                Mostrando {clients.length} de {total} clientes (Página{" "}
+                Mostrando {visibleClients.length} de {filteredClients.length} clientes (Página{" "}
                 {currentPage} de {totalPages})
               </div>
 
               <div className="space-y-4">
-                {clients.map((client) => (
+                {visibleClients.map((client) => (
                   <div
                     key={client.id}
                     className="border rounded-lg overflow-hidden"
@@ -495,15 +691,28 @@ export default function ClientsPage() {
                             {client.contracts[0]?.contractNumber ?? "—"}
                           </div>
                         </div>
-                        <Badge
-                          className={
-                            client.isActive
-                              ? "bg-green-100 text-green-800"
-                              : "bg-gray-100 text-gray-800"
-                          }
-                        >
-                          {client.isActive ? "Activo" : "Inactivo"}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            className={
+                              client.isActive
+                                ? "bg-green-100 text-green-800"
+                                : "bg-gray-100 text-gray-800"
+                            }
+                          >
+                            {client.isActive ? "Activo" : "Inactivo"}
+                          </Badge>
+                          {getClientCutFlags(client).hasCutNotice && (
+                            <Badge variant="destructive">Aviso de corte</Badge>
+                          )}
+                          {getClientCutFlags(client).hasCutOrder && (
+                            <Badge variant="outline">Ordem de corte</Badge>
+                          )}
+                          {getClientCutFlags(client).hasConfirmedCut && (
+                            <Badge className="bg-red-100 text-red-800">
+                              Corte confirmado
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                       <div className="flex gap-2">
                         <Button
@@ -614,13 +823,22 @@ export default function ClientsPage() {
                                     >
                                       {meter.status === "ACTIVE"
                                         ? "Activo"
+                                        : meter.status === "INACTIVE"
+                                        ? "Inactivo"
                                         : meter.status === "REPLACED"
                                         ? "Substituído"
-                                        : "Danificado"}
+                                        : meter.status === "DAMAGED"
+                                        ? "Danificado"
+                                        : meter.status}
                                     </Badge>
 
                                     {meter.isCurrentMeter && (
                                       <Badge variant="outline">Actual</Badge>
+                                    )}
+                                    {meter.cutConfirmedAt && (
+                                      <Badge className="bg-red-100 text-red-800">
+                                        Corte confirmado
+                                      </Badge>
                                     )}
                                   </div>
                                 </div>
@@ -641,12 +859,8 @@ export default function ClientsPage() {
               <div className="flex items-center justify-between mt-6 pt-4 border-t">
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    const newPage = currentPage - 1;
-                    setCurrentPage(newPage);
-                    fetchClients(newPage, searchQuery);
-                  }}
-                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage <= 1}
                 >
                   ← Anterior
                 </Button>
@@ -657,12 +871,8 @@ export default function ClientsPage() {
 
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    const newPage = currentPage + 1;
-                    setCurrentPage(newPage);
-                    fetchClients(newPage, searchQuery);
-                  }}
-                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage >= totalPages}
                 >
                   Seguir →
                 </Button>

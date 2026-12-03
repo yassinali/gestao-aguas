@@ -104,6 +104,7 @@ export default function InvoicesHistoryPage() {
   const canViewInvoices =
     session?.user.role === "ADMIN" || session?.user.role === "CASHIER";
   const userId = session?.user.id;
+  const companyId = session?.user.companyId;
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] =
@@ -159,7 +160,7 @@ export default function InvoicesHistoryPage() {
   useEffect(() => {
     if (!userId || !canViewInvoices || !isUrlInitialized) return;
     void fetchInvoices();
-  }, [userId, canViewInvoices, isUrlInitialized, fetchInvoices]);
+  }, [userId, companyId, canViewInvoices, isUrlInitialized, fetchInvoices]);
 
   const handlePrepareAutomaticInvoices = async () => {
     setIsPreviewingInvoices(true);
@@ -248,6 +249,10 @@ export default function InvoicesHistoryPage() {
           return invoice.status === "PENDING" || invoice.status === "OVERDUE";
         }
         if (statusFilter === "ALL") return true;
+        if (statusFilter === "PENDING") {
+          return invoice.status === "PENDING" && !invoice.isOverdue;
+        }
+        if (statusFilter === "OVERDUE") return invoice.isOverdue;
         return invoice.status === statusFilter;
       }),
     [invoices, statusFilter],

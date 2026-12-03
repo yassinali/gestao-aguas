@@ -128,7 +128,7 @@ export async function PATCH(request: Request) {
 
         const updated = await transaction.meter.updateMany({
           where: { id: meter.id, status: "ACTIVE", isCurrentMeter: true },
-          data: { status: "INACTIVE" },
+          data: { status: "INACTIVE", cutConfirmedAt: new Date() },
         });
         if (updated.count !== 1) {
           return {

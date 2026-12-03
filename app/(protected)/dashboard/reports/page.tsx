@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { isSuperAdminEmail } from "@/lib/super-admin";
+import { addLogoToPdf, prepareLogoForPdf } from "@/lib/pdf-logo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -620,6 +621,12 @@ export default function ReportsPage() {
   async function exportPdf() {
     if (!report) return;
     try {
+      const companyResponse = await fetch("/api/admin/company");
+      const companyData = await companyResponse.json();
+      if (!companyResponse.ok) {
+        throw new Error(companyData.error || "Não foi possível carregar o logótipo da empresa.");
+      }
+      const companyLogo = await prepareLogoForPdf(companyData.company.logo);
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
       const pageWidth = pdf.internal.pageSize.getWidth();
@@ -631,12 +638,19 @@ export default function ReportsPage() {
     const drawHeader = (pageTitle: string) => {
       pdf.setFillColor(31, 102, 75);
       pdf.rect(margin, 10, contentWidth, 2, "F");
+      addLogoToPdf(pdf, companyLogo, {
+        x: margin,
+        y: 13,
+        width: 18,
+        height: 14,
+      });
+      const brandX = companyLogo ? margin + 22 : margin;
       pdf.setTextColor(27, 44, 40);
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(16);
-      pdf.text(companyName, margin, 22);
+      pdf.text(companyName, brandX, 22);
       pdf.setFontSize(12);
-      pdf.text(pageTitle, margin, 30);
+      pdf.text(pageTitle, brandX, 30);
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(8);
       pdf.setTextColor(104, 119, 114);
@@ -644,7 +658,7 @@ export default function ReportsPage() {
         activeReport === "debtors"
           ? `Situação em ${new Date().toLocaleDateString("pt-MZ")}`
           : `Período: ${appliedFrom} a ${appliedTo}`;
-      pdf.text(`${period} · Gerado em ${new Date().toLocaleString("pt-MZ")}`, margin, 36);
+      pdf.text(`${period} · Gerado em ${new Date().toLocaleString("pt-MZ")}`, brandX, 36);
       pdf.setFillColor(239, 247, 243);
       pdf.rect(margin, 42, contentWidth, 10, "F");
       pdf.setFont("helvetica", "bold");
@@ -685,7 +699,11 @@ export default function ReportsPage() {
       pdf.save(`relatorio-${activeReport}-${appliedFrom}-${appliedTo}.pdf`);
     } catch (exportError) {
       console.error("Erro ao exportar relatório PDF:", exportError);
-      toast.error("Não foi possível exportar o relatório PDF.");
+      toast.error(
+        exportError instanceof Error
+          ? exportError.message
+          : "Não foi possível exportar o relatório PDF.",
+      );
     }
   }
 
@@ -701,6 +719,7 @@ export default function ReportsPage() {
       const response = await fetch("/api/admin/company");
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar os dados da empresa.");
+      const companyLogo = await prepareLogoForPdf(result.company.logo);
 
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({ unit: "mm", format: "a4" });
@@ -709,17 +728,26 @@ export default function ReportsPage() {
       const width = pageWidth - margin * 2;
       pdf.setFillColor(31, 102, 75);
       pdf.rect(margin, 12, width, 2, "F");
+      addLogoToPdf(pdf, companyLogo, {
+        x: margin,
+        y: 15,
+        width: 19,
+        height: 16,
+      });
+      const brandX = companyLogo ? margin + 24 : margin;
       pdf.setTextColor(27, 44, 40);
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(18);
-      pdf.text(result.company.name, pageWidth / 2, 28, { align: "center" });
+      pdf.text(result.company.name, brandX, 28);
       pdf.setFont("helvetica", "normal");
       pdf.setTextColor(104, 119, 114);
       pdf.setFontSize(9);
       const contact = [result.company.address, result.company.phone, result.company.email]
         .filter(Boolean)
         .join(" · ");
-      pdf.text(pdf.splitTextToSize(contact, width), pageWidth / 2, 35, { align: "center" });
+      if (contact) {
+        pdf.text(pdf.splitTextToSize(contact, width - (brandX - margin)), brandX, 35);
+      }
 
       pdf.setDrawColor(218, 228, 223);
       pdf.line(margin, 48, pageWidth - margin, 48);

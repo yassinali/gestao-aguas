@@ -17,6 +17,7 @@ import {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const loadAll = searchParams.get("all") === "true";
     const pageParam = searchParams.get("page");
     const search = searchParams.get("search") || "";
     const pageSize = 7;
@@ -55,8 +56,7 @@ export async function GET(request: Request) {
     const clients = await prisma.client.findMany({
       where: { companyId, ...(searchFilter ?? {}) },
       orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      ...(!loadAll && { skip: (page - 1) * pageSize, take: pageSize }),
 
       select: {
         id: true,
@@ -65,6 +65,7 @@ export async function GET(request: Request) {
         phone: true,
         address: true,
         createdAt: true,
+        connectionDate: true,
         isActive:true,
 
         contracts: {
@@ -83,14 +84,27 @@ export async function GET(request: Request) {
                 status: true,
                 installationDate: true,
                 isCurrentMeter: true,
+                cutConfirmedAt: true,
               },
             },
+          },
+        },
+        cutNotices: {
+          select: { id: true, source: true, status: true, createdAt: true },
+        },
+        cutOrders: {
+          select: {
+            id: true,
+            status: true,
+            createdAt: true,
+            meter: { select: { meterNumber: true } },
           },
         },
         _count: {
           select: {
             contracts: true,
             cutNotices: true,
+            cutOrders: true,
             invoices: true,
             payments: true,
             readings: true,
@@ -100,8 +114,6 @@ export async function GET(request: Request) {
     });
 
     const totalPages = Math.ceil(total / pageSize);
-
-    console.log("Fetched clients:", clients);
 
     return NextResponse.json({
       clients: clients.map(({ _count, ...client }) => ({

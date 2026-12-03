@@ -89,6 +89,7 @@ export default function MetersPage() {
   const { data: session } = useSessionData();
   const router = useRouter();
   const userId = session?.user?.id;
+  const companyId = session?.user?.companyId;
   const userRole = session?.user?.role;
   const [meters, setMeters] = useState<Meter[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -139,7 +140,7 @@ export default function MetersPage() {
   useEffect(() => {
     if (!userId || userRole !== "ADMIN") return;
     void fetchMeters();
-  }, [userId, userRole, fetchMeters]);
+  }, [companyId, fetchMeters, userId, userRole]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
