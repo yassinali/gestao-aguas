@@ -755,12 +755,7 @@ export default function ReportsPage() {
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(20);
       const isExcelNotice = notice.source === "EXCEL_IMPORT";
-      pdf.text(
-        isExcelNotice ? "REGISTO IMPORTADO - AVISO DE CORTE" : "AVISO DE CORTE",
-        pageWidth / 2,
-        65,
-        { align: "center" },
-      );
+      pdf.text("AVISO DE CORTE", pageWidth / 2, 65, { align: "center" });
       pdf.setFont("helvetica", "normal");
       pdf.setFontSize(9);
       pdf.setTextColor(104, 119, 114);
@@ -780,28 +775,75 @@ export default function ReportsPage() {
 
       pdf.setFontSize(11);
       if (isExcelNotice) {
-        pdf.text(
-          "Mensagem importada do mapa de leituras:",
-          margin,
-          132,
+        const messageLines = pdf.splitTextToSize(
+          notice.message?.trim() || "Aviso de corte",
+          width - 16,
         );
-        pdf.setFillColor(239, 247, 243);
-        pdf.setDrawColor(218, 228, 223);
-        pdf.roundedRect(margin, 144, width, 46, 3, 3, "FD");
-        pdf.setTextColor(27, 44, 40);
-        pdf.text(
-          pdf.splitTextToSize(notice.message ?? "Aviso de corte", width - 16),
-          margin + 8,
-          158,
-          { lineHeightFactor: 1.5 },
+        const lineHeight = 4.8;
+        const firstPageTop = 138;
+        const continuationTop = 84;
+        const bottomLimit = 255;
+        const firstPageLineLimit = Math.floor(
+          (bottomLimit - firstPageTop - 13) / lineHeight,
         );
-        pdf.setFontSize(9);
-        pdf.setTextColor(104, 119, 114);
-        pdf.text(
-          "Registo importado do Excel; não representa valores de dívida.",
-          margin,
-          204,
+        const continuationLineLimit = Math.floor(
+          (bottomLimit - continuationTop - 13) / lineHeight,
         );
+        const messageChunks: string[][] = [
+          messageLines.slice(0, firstPageLineLimit),
+        ];
+        for (
+          let offset = firstPageLineLimit;
+          offset < messageLines.length;
+          offset += continuationLineLimit
+        ) {
+          messageChunks.push(
+            messageLines.slice(offset, offset + continuationLineLimit),
+          );
+        }
+
+        messageChunks.forEach((lines, index) => {
+          let boxTop = firstPageTop;
+          if (index > 0) {
+            pdf.addPage();
+            pdf.setFillColor(31, 102, 75);
+            pdf.rect(margin, 12, width, 2, "F");
+            addLogoToPdf(pdf, companyLogo, {
+              x: margin,
+              y: 15,
+              width: 19,
+              height: 16,
+            });
+            const continuationBrandX = companyLogo ? margin + 24 : margin;
+            pdf.setTextColor(27, 44, 40);
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(16);
+            pdf.text(result.company.name, continuationBrandX, 28);
+            pdf.setDrawColor(218, 228, 223);
+            pdf.line(margin, 48, pageWidth - margin, 48);
+            pdf.setTextColor(31, 102, 75);
+            pdf.setFontSize(13);
+            pdf.text("AVISO DE CORTE · CONTINUAÇÃO", margin, 62);
+            pdf.setTextColor(27, 44, 40);
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(10);
+            pdf.text(`Cliente: ${notice.client.name}`, margin, 71);
+            boxTop = continuationTop;
+          }
+
+          pdf.setTextColor(104, 119, 114);
+          pdf.setFont("helvetica", "bold");
+          pdf.setFontSize(8);
+          pdf.text("DETALHES DO AVISO", margin, boxTop - 6);
+          const boxHeight = Math.max(38, lines.length * lineHeight + 13);
+          pdf.setFillColor(239, 247, 243);
+          pdf.setDrawColor(218, 228, 223);
+          pdf.roundedRect(margin, boxTop, width, boxHeight, 3, 3, "FD");
+          pdf.setTextColor(27, 44, 40);
+          pdf.setFont("helvetica", "normal");
+          pdf.setFontSize(10);
+          pdf.text(lines, margin + 8, boxTop + 10, { lineHeightFactor: 1.35 });
+        });
       } else {
         const message =
           "Verificámos a existência de faturas de água vencidas associadas à sua conta. Solicitamos a regularização do valor em dívida ou o contacto com a empresa para esclarecimento.";
@@ -836,12 +878,21 @@ export default function ReportsPage() {
           219
         );
       }
-      pdf.setDrawColor(218, 228, 223);
-      pdf.line(margin, 270, pageWidth - margin, 270);
-      pdf.setFontSize(8);
-      pdf.text(`Emitido em ${new Date(notice.createdAt).toLocaleDateString("pt-MZ")}`, pageWidth / 2, 278, {
-        align: "center",
-      });
+      const pageCount = pdf.getNumberOfPages();
+      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+        pdf.setPage(pageNumber);
+        pdf.setDrawColor(218, 228, 223);
+        pdf.line(margin, 270, pageWidth - margin, 270);
+        pdf.setTextColor(104, 119, 114);
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(8);
+        pdf.text(
+          `Emitido em ${new Date(notice.createdAt).toLocaleDateString("pt-MZ")}`,
+          pageWidth / 2,
+          278,
+          { align: "center" },
+        );
+      }
 
       pdf.autoPrint({ variant: "javascript" });
       printWindow.location.href = URL.createObjectURL(pdf.output("blob"));
