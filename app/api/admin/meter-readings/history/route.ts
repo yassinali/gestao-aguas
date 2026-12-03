@@ -48,11 +48,13 @@ export async function GET(request: Request) {
     const toParam = searchParams.get("to") ?? "";
     const search = (searchParams.get("search") ?? "").trim();
     const pageParam = Number(searchParams.get("page") ?? "1");
+    const invoiceStatus = searchParams.get("invoiceStatus") ?? "all";
 
     if (
       !Number.isInteger(pageParam) ||
       pageParam < 1 ||
-      search.length > 100
+      search.length > 100 ||
+      !["all", "invoiced", "uninvoiced", "none"].includes(invoiceStatus)
     ) {
       return NextResponse.json(
         { error: "Os filtros da pesquisa são inválidos." },
@@ -73,7 +75,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const where: Prisma.MeterReadingWhereInput = {
+    const baseWhere: Prisma.MeterReadingWhereInput = {
       companyId,
       ...(from || toStart
         ? {
@@ -123,6 +125,59 @@ export async function GET(request: Request) {
           }
         : {}),
     };
+
+    let where = baseWhere;
+    if (invoiceStatus === "none") {
+      where = { AND: [baseWhere, { id: { in: [] } }] };
+    } else if (invoiceStatus === "invoiced" || invoiceStatus === "uninvoiced") {
+      const meters = await prisma.meterReading.findMany({
+        where: baseWhere,
+        distinct: ["meterId"],
+        select: { meterId: true },
+      });
+      const meterIds = meters.map((meter) => meter.meterId);
+      const invoiceMatches = meterIds.length
+        ? await prisma.invoice.findMany({
+            where: {
+              companyId,
+              meterId: { in: meterIds },
+              isEstimated: false,
+              status: { not: "CANCELED" },
+              ...(from && { issuanceDate: { gte: from } }),
+            },
+            select: {
+              meterId: true,
+              previousReading: true,
+              currentReading: true,
+              consumption: true,
+              issuanceDate: true,
+            },
+          })
+        : [];
+      const matchingReadingConditions: Prisma.MeterReadingWhereInput[] =
+        invoiceMatches.map((invoice) => ({
+          meterId: invoice.meterId,
+          previousReading: invoice.previousReading,
+          reading: invoice.currentReading,
+          consumption: invoice.consumption,
+          readingDate: { lte: invoice.issuanceDate },
+        }));
+
+      if (invoiceStatus === "invoiced") {
+        where = {
+          AND: [
+            baseWhere,
+            matchingReadingConditions.length
+              ? { OR: matchingReadingConditions }
+              : { id: { in: [] } },
+          ],
+        };
+      } else if (matchingReadingConditions.length) {
+        where = {
+          AND: [baseWhere, { NOT: { OR: matchingReadingConditions } }],
+        };
+      }
+    }
 
     const [readings, total] = await Promise.all([
       prisma.meterReading.findMany({

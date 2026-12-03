@@ -128,6 +128,17 @@ interface ReadingHistoryPagination {
   totalPages: number;
 }
 
+type ReadingInvoiceFilter = "all" | "invoiced" | "uninvoiced" | "none";
+
+function isReadingInvoiceFilter(value: string | null): value is ReadingInvoiceFilter {
+  return (
+    value === "all" ||
+    value === "invoiced" ||
+    value === "uninvoiced" ||
+    value === "none"
+  );
+}
+
 const readingInvoiceStatusLabels: Record<string, string> = {
   PENDING: "Pendente",
   PAID: "Paga",
@@ -146,6 +157,14 @@ function getCurrentMaputoDate() {
   const month = parts.find((part) => part.type === "month")?.value;
   const day = parts.find((part) => part.type === "day")?.value;
   return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
+function isValidDateFilter(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 }
 
 export default function MeterReadingsPage() {
@@ -177,7 +196,13 @@ export default function MeterReadingsPage() {
     from: `${getCurrentMaputoMonth()}-01`,
     to: getCurrentMaputoDate(),
     search: "",
+    invoiceStatus: "all" as ReadingInvoiceFilter,
+    page: 1,
   }));
+  const [historyInvoiceFilter, setHistoryInvoiceFilter] =
+    useState<ReadingInvoiceFilter>("all");
+  const [areHistoryFiltersInitialized, setAreHistoryFiltersInitialized] =
+    useState(false);
   const [historyRows, setHistoryRows] = useState<ReadingHistoryRow[]>([]);
   const [historyPagination, setHistoryPagination] =
     useState<ReadingHistoryPagination>({
@@ -195,6 +220,42 @@ export default function MeterReadingsPage() {
     null,
   );
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const defaultFrom = `${getCurrentMaputoMonth()}-01`;
+    const defaultTo = getCurrentMaputoDate();
+    const fromParam = params.get("from");
+    const toParam = params.get("to");
+    const requestedPage = Number(params.get("page") ?? "1");
+    let from = isValidDateFilter(fromParam) ? fromParam : defaultFrom;
+    let to = isValidDateFilter(toParam) ? toParam : defaultTo;
+
+    if (from > to) {
+      from = defaultFrom;
+      to = defaultTo;
+    }
+
+    const invoiceStatusParam = params.get("invoiceStatus");
+    const filters = {
+      from,
+      to,
+      search: params.get("search")?.trim() ?? "",
+      invoiceStatus: isReadingInvoiceFilter(invoiceStatusParam)
+        ? invoiceStatusParam
+        : "all",
+      page:
+        Number.isSafeInteger(requestedPage) && requestedPage > 0
+          ? requestedPage
+          : 1,
+    };
+    setHistoryStartDate(filters.from);
+    setHistoryEndDate(filters.to);
+    setHistorySearch(filters.search);
+    setHistoryInvoiceFilter(filters.invoiceStatus);
+    setHistoryFilters(filters);
+    setAreHistoryFiltersInitialized(true);
+  }, []);
+
   const loadReadingHistory = useCallback(
     async (page = 1, filters = historyFilters) => {
       setIsLoadingHistory(true);
@@ -205,6 +266,7 @@ export default function MeterReadingsPage() {
           page: String(page),
         });
         if (filters.search.trim()) params.set("search", filters.search.trim());
+        params.set("invoiceStatus", filters.invoiceStatus);
 
         const response = await fetch(
           `/api/admin/meter-readings/history?${params.toString()}`,
@@ -263,13 +325,19 @@ export default function MeterReadingsPage() {
 
   useEffect(() => {
     if (
+      !areHistoryFiltersInitialized ||
       !session?.user ||
       (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
     ) {
       return;
     }
-    void loadReadingHistory(1, historyFilters);
-  }, [session, historyFilters, loadReadingHistory]);
+    void loadReadingHistory(historyFilters.page, historyFilters);
+  }, [
+    areHistoryFiltersInitialized,
+    session,
+    historyFilters,
+    loadReadingHistory,
+  ]);
 
   const selectedMeter = meters.find((m) => m.id === selectedMeterId);
 
@@ -393,8 +461,50 @@ export default function MeterReadingsPage() {
       from: historyStartDate,
       to: historyEndDate,
       search: historySearch.trim(),
+      invoiceStatus: historyInvoiceFilter,
+      page: 1,
     };
+    const params = new URLSearchParams(window.location.search);
+    params.set("from", filters.from);
+    params.set("to", filters.to);
+    if (filters.search) params.set("search", filters.search);
+    else params.delete("search");
+    params.set("invoiceStatus", filters.invoiceStatus);
+    params.set("page", String(filters.page));
+
+    const url = new URL(window.location.href);
+    url.search = params.toString();
+    window.history.replaceState(window.history.state, "", url);
     setHistoryFilters(filters);
+  };
+
+  const toggleInvoiceFilter = (status: "invoiced" | "uninvoiced") => {
+    setHistoryInvoiceFilter((current) => {
+      const includesInvoiced = current === "all" || current === "invoiced";
+      const includesUninvoiced =
+        current === "all" || current === "uninvoiced";
+      const isIncluded =
+        status === "invoiced" ? includesInvoiced : includesUninvoiced;
+      const otherIsIncluded =
+        status === "invoiced" ? includesUninvoiced : includesInvoiced;
+
+      if (isIncluded) {
+        if (!otherIsIncluded) return "none";
+        return status === "invoiced" ? "uninvoiced" : "invoiced";
+      }
+      if (!otherIsIncluded) return "all";
+      return status;
+    });
+  };
+
+  const changeHistoryPage = (page: number) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set("page", String(page));
+
+    const url = new URL(window.location.href);
+    url.search = params.toString();
+    window.history.replaceState(window.history.state, "", url);
+    setHistoryFilters((current) => ({ ...current, page }));
   };
 
   const startEditingReading = (reading: ReadingHistoryRow) => {
@@ -792,6 +902,45 @@ export default function MeterReadingsPage() {
                 required
               />
             </div>
+            <fieldset className="space-y-2 xl:col-span-3">
+              <legend className="text-sm font-medium">Facturação</legend>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={historyInvoiceFilter === "all"}
+                    onChange={(event) =>
+                      setHistoryInvoiceFilter(
+                        event.target.checked ? "all" : "none",
+                      )
+                    }
+                  />
+                  Todas
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={
+                      historyInvoiceFilter === "all" ||
+                      historyInvoiceFilter === "invoiced"
+                    }
+                    onChange={() => toggleInvoiceFilter("invoiced")}
+                  />
+                  Facturadas
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={
+                      historyInvoiceFilter === "all" ||
+                      historyInvoiceFilter === "uninvoiced"
+                    }
+                    onChange={() => toggleInvoiceFilter("uninvoiced")}
+                  />
+                  Não facturadas
+                </label>
+              </div>
+            </fieldset>
             <div className="flex items-end xl:col-span-2">
               <Button
                 type="submit"
@@ -1096,7 +1245,7 @@ export default function MeterReadingsPage() {
                   Boolean(editingReadingId)
                 }
                 onClick={() =>
-                  void loadReadingHistory(historyPagination.page - 1)
+                  changeHistoryPage(historyPagination.page - 1)
                 }
               >
                 <ChevronLeft className="mr-1 h-4 w-4" />
@@ -1112,7 +1261,7 @@ export default function MeterReadingsPage() {
                   Boolean(editingReadingId)
                 }
                 onClick={() =>
-                  void loadReadingHistory(historyPagination.page + 1)
+                  changeHistoryPage(historyPagination.page + 1)
                 }
               >
                 Seguinte
