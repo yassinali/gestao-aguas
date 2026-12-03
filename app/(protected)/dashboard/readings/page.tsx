@@ -16,6 +16,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -34,6 +41,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  MessageSquareText,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
@@ -218,6 +226,10 @@ export default function MeterReadingsPage() {
   const [editingReadingValue, setEditingReadingValue] = useState("");
   const [editingReadingNotes, setEditingReadingNotes] = useState("");
   const [savingReadingId, setSavingReadingId] = useState<string | null>(null);
+  const [selectedReadingNotes, setSelectedReadingNotes] = useState<{
+    meterNumber: string;
+    content: string;
+  } | null>(null);
   const [generatingInvoiceId, setGeneratingInvoiceId] = useState<string | null>(
     null,
   );
@@ -979,7 +991,6 @@ export default function MeterReadingsPage() {
                     <TableHead>Factura / pagamentos</TableHead>
                     <TableHead>Registado por</TableHead>
                     <TableHead>Acção</TableHead>
-                    <TableHead>Notas</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1098,6 +1109,23 @@ export default function MeterReadingsPage() {
                         <TableCell>{row.recordedBy.name}</TableCell>
                         <TableCell className="whitespace-nowrap">
                           <div className="flex flex-wrap gap-1">
+                            {row.notes?.trim() && (
+                              <Button
+                                type="button"
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`Ver notas do contador ${row.meter.meterNumber}`}
+                                title="Ver notas"
+                                onClick={() =>
+                                  setSelectedReadingNotes({
+                                    meterNumber: row.meter.meterNumber,
+                                    content: row.notes ?? "",
+                                  })
+                                }
+                              >
+                                <MessageSquareText className="h-4 w-4" />
+                              </Button>
+                            )}
                             {session.user.role === "ADMIN" &&
                               (isEditing ? (
                                 <>
@@ -1201,43 +1229,27 @@ export default function MeterReadingsPage() {
                               </Tooltip>
                             )}
                           </div>
-                        </TableCell>
-                        <TableCell className="min-w-36">
-                          <details>
-                            <summary className="cursor-pointer text-primary underline">
-                              {isEditing
-                                ? "Editar notas"
-                                : row.notes
-                                  ? "Ver notas"
-                                  : "Sem notas"}
-                            </summary>
-                            <div className="pt-2">
-                              {isEditing ? (
-                                <Input
-                                  value={editingReadingNotes}
-                                  onChange={(event) =>
-                                    setEditingReadingNotes(event.target.value)
-                                  }
-                                  maxLength={2000}
-                                  placeholder="Notas"
-                                  aria-label={`Notas da leitura do contador ${row.meter.meterNumber}`}
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Escape") {
-                                      cancelEditingReading();
-                                    }
-                                    if (event.key === "Enter") {
-                                      event.preventDefault();
-                                      void saveReadingCorrection(row);
-                                    }
-                                  }}
-                                />
-                              ) : (
-                                <p className="whitespace-pre-wrap break-words text-sm">
-                                  {row.notes || "Sem notas registadas."}
-                                </p>
-                              )}
-                            </div>
-                          </details>
+                          {isEditing && (
+                            <Input
+                              className="mt-2"
+                              value={editingReadingNotes}
+                              onChange={(event) =>
+                                setEditingReadingNotes(event.target.value)
+                              }
+                              maxLength={2000}
+                              placeholder="Notas"
+                              aria-label={`Notas da leitura do contador ${row.meter.meterNumber}`}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") {
+                                  cancelEditingReading();
+                                }
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void saveReadingCorrection(row);
+                                }
+                              }}
+                            />
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -1289,6 +1301,25 @@ export default function MeterReadingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={selectedReadingNotes !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedReadingNotes(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Notas da leitura</DialogTitle>
+            <DialogDescription>
+              Contador {selectedReadingNotes?.meterNumber}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="whitespace-pre-wrap break-words text-sm">
+            {selectedReadingNotes?.content}
+          </p>
+        </DialogContent>
+      </Dialog>
 
       <Card>
         <CardHeader>
