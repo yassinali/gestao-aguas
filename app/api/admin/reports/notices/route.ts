@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { subscriptionWriteGuard } from "@/lib/subscription";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -19,17 +21,45 @@ export async function GET(request: Request) {
       where: { companyId },
       include: {
         client: {
-          select: { id: true, name: true, phone: true, email: true, address: true },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            address: true,
+            contracts: {
+              select: {
+                meters: {
+                  select: {
+                    id: true,
+                    meterNumber: true,
+                    status: true,
+                    isCurrentMeter: true,
+                  },
+                },
+              },
+            },
+          },
         },
       },
       orderBy: { createdAt: "desc" },
     });
 
     return NextResponse.json({
-      notices: notices.map((notice) => ({
-        ...notice,
-        debtAmount: Number(notice.debtAmount),
-      })),
+      notices: notices.map((notice) => {
+        const { contracts, ...client } = notice.client;
+        return {
+          ...notice,
+          client: {
+            ...client,
+            meterNumbers: contracts.flatMap((contract) =>
+              contract.meters.map((meter) => meter.meterNumber)
+            ),
+            meters: contracts.flatMap((contract) => contract.meters),
+          },
+          debtAmount: Number(notice.debtAmount),
+        };
+      }),
     });
   } catch (error) {
     console.error("Erro ao carregar avisos de corte:", error);
@@ -50,6 +80,74 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
+    if (body.action === "confirm-cut") {
+      if (typeof body.id !== "string" || typeof body.meterId !== "string") {
+        return NextResponse.json(
+          { error: "Indique o aviso e o contador a desligar." },
+          { status: 400 },
+        );
+      }
+
+      const subscriptionError = await subscriptionWriteGuard(
+        companyId,
+        isSuperAdminEmail(session.user.email),
+      );
+      if (subscriptionError) return subscriptionError;
+
+      const result = await prisma.$transaction(async (transaction) => {
+        const notice = await transaction.cutNotice.findFirst({
+          where: { id: body.id, companyId },
+          select: { clientId: true, source: true, status: true },
+        });
+        if (!notice) {
+          return { error: "Aviso não encontrado.", status: 404 as const };
+        }
+        if (notice.source !== "AUTOMATIC" || notice.status !== "DELIVERED") {
+          return {
+            error: "Só é possível confirmar o corte de um aviso automático entregue.",
+            status: 409 as const,
+          };
+        }
+
+        const meter = await transaction.meter.findFirst({
+          where: {
+            id: body.meterId,
+            companyId,
+            status: "ACTIVE",
+            isCurrentMeter: true,
+            contract: { is: { clientId: notice.clientId } },
+          },
+          select: { id: true },
+        });
+        if (!meter) {
+          return {
+            error: "O contador activo não pertence a este cliente.",
+            status: 409 as const,
+          };
+        }
+
+        const updated = await transaction.meter.updateMany({
+          where: { id: meter.id, status: "ACTIVE", isCurrentMeter: true },
+          data: { status: "INACTIVE" },
+        });
+        if (updated.count !== 1) {
+          return {
+            error: "O contador já não está activo.",
+            status: 409 as const,
+          };
+        }
+        return { meterId: meter.id };
+      });
+
+      if ("error" in result) {
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status },
+        );
+      }
+      return NextResponse.json({ success: true, meterId: result.meterId });
+    }
+
     if (body.action !== "mark-delivered" || typeof body.id !== "string") {
       return NextResponse.json({ error: "Acção de aviso inválida." }, { status: 400 });
     }

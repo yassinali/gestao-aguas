@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     });
     if (!company) return NextResponse.json({ error: "Empresa não encontrada." }, { status: 404 });
 
-    let rows: Record<string, string | number | boolean | null>[] = [];
+    let rows: Record<string, string | number | boolean | string[] | null>[] = [];
 
     if (type === "debtors") {
       const overdueWhere: Prisma.InvoiceWhereInput = {
@@ -87,6 +87,11 @@ export async function GET(request: Request) {
           email: true,
           phone: true,
           address: true,
+          contracts: {
+            select: {
+              meters: { select: { meterNumber: true } },
+            },
+          },
           invoices: {
             where: overdueWhere,
             select: {
@@ -135,6 +140,9 @@ export async function GET(request: Request) {
           email: client.email,
           phone: client.phone,
           address: client.address,
+          meterNumbers: client.contracts.flatMap((contract) =>
+            contract.meters.map((meter) => meter.meterNumber)
+          ),
           overdueInvoices: unpaidInvoices.length,
           oldestDueDate: oldestDueDate.toISOString(),
           overdueDays,
@@ -153,7 +161,12 @@ export async function GET(request: Request) {
           paymentMethod: true,
           paymentDate: true,
           client: { select: { name: true } },
-          invoice: { select: { invoiceNumber: true } },
+          invoice: {
+            select: {
+              invoiceNumber: true,
+              meter: { select: { meterNumber: true } },
+            },
+          },
         },
         orderBy: { paymentDate: "desc" },
       });
@@ -163,6 +176,7 @@ export async function GET(request: Request) {
         date: payment.paymentDate.toISOString(),
         client: payment.client.name,
         invoiceNumber: payment.invoice.invoiceNumber,
+        meterNumber: payment.invoice.meter?.meterNumber ?? "",
         paymentMethod: payment.paymentMethod,
         amount: Number(payment.amount),
       }));
@@ -180,6 +194,7 @@ export async function GET(request: Request) {
           totalAmount: true,
           lateFeeAmount: true,
           contract: { select: { client: { select: { name: true } } } },
+          meter: { select: { meterNumber: true } },
           payments: { select: { amount: true } },
         },
         orderBy: { issuanceDate: "desc" },
@@ -194,6 +209,7 @@ export async function GET(request: Request) {
           id: invoice.id,
           invoiceNumber: invoice.invoiceNumber,
           client: invoice.contract.client.name,
+          meterNumber: invoice.meter?.meterNumber ?? "",
           issuedAt: invoice.issuanceDate.toISOString(),
           dueDate: invoice.dueDate.toISOString(),
           status:
@@ -251,7 +267,13 @@ export async function GET(request: Request) {
           contracts: {
             select: {
               isActive: true,
-              meters: { select: { status: true, isCurrentMeter: true } },
+              meters: {
+                select: {
+                  status: true,
+                  isCurrentMeter: true,
+                  meterNumber: true,
+                },
+              },
             },
           },
         },
@@ -267,6 +289,9 @@ export async function GET(request: Request) {
         registeredAt: client.createdAt.toISOString(),
         contracts: client.contracts.length,
         activeContracts: client.contracts.filter((contract) => contract.isActive).length,
+        meterNumbers: client.contracts.flatMap((contract) =>
+          contract.meters.map((meter) => meter.meterNumber)
+        ),
         activeMeters: client.contracts.reduce(
           (count, contract) =>
             count +

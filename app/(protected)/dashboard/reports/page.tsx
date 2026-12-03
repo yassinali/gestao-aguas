@@ -17,6 +17,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Table,
   TableBody,
   TableCell,
@@ -24,7 +31,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AlertCircle, Download, FileText, Loader2, Printer, Save, Settings2 } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Loader2,
+  Printer,
+  Save,
+  Settings2,
+} from "lucide-react";
 
 type ReportType =
   | "debtors"
@@ -34,7 +51,7 @@ type ReportType =
   | "clients"
   | "notices"
   | "cutOrders";
-type ReportRow = Record<string, string | number | boolean | null>;
+type ReportRow = Record<string, string | number | boolean | string[] | null>;
 
 type ReportColumn = {
   key: string;
@@ -58,6 +75,13 @@ type CutNotice = {
     phone: string;
     email: string;
     address: string;
+    meterNumbers: string[];
+    meters: {
+      id: string;
+      meterNumber: string;
+      status: string;
+      isCurrentMeter: boolean;
+    }[];
   };
 };
 
@@ -163,6 +187,8 @@ const REPORT_TABS: { value: ReportType; label: string }[] = [
   { value: "cutOrders", label: "Ordens de corte" },
 ];
 
+const REPORT_PAGE_SIZE = 10;
+
 function localDateValue(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -170,10 +196,126 @@ function localDateValue(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
+function defaultReportDateRange() {
+  const today = new Date();
+  return {
+    from: localDateValue(new Date(today.getFullYear(), today.getMonth(), 1)),
+    to: localDateValue(today),
+  };
+}
+
+function isReportType(value: string | null): value is ReportType {
+  return REPORT_TABS.some((tab) => tab.value === value);
+}
+
+function isValidDateValue(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function hasReportDateRange(type: ReportType) {
+  return type !== "debtors" && type !== "notices" && type !== "cutOrders";
+}
+
+function updateReportsUrl(
+  type: ReportType,
+  from: string,
+  to: string,
+  search = "",
+) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("type", type);
+  params.delete("page");
+  if (hasReportDateRange(type)) {
+    params.set("from", from);
+    params.set("to", to);
+  } else {
+    params.delete("from");
+    params.delete("to");
+  }
+  if (search.trim()) params.set("search", search.trim());
+  else params.delete("search");
+
+  const url = new URL(window.location.href);
+  url.search = params.toString();
+  window.history.replaceState(window.history.state, "", url);
+}
+
+function matchesSearch(search: string, ...values: unknown[]) {
+  const normalize = (value: string) =>
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase();
+  const term = normalize(search.trim());
+  if (!term) return true;
+
+  return values
+    .flatMap((value) => (Array.isArray(value) ? value : [value]))
+    .some((value) => normalize(String(value ?? "")).includes(term));
+}
+
+function ReportPagination({
+  page,
+  total,
+  onPageChange,
+  disabled,
+}: {
+  page: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  disabled?: boolean;
+}) {
+  const totalPages = Math.ceil(total / REPORT_PAGE_SIZE);
+  if (totalPages <= 1) return null;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-neutral-medium">
+        {total} registos · página {page} de {totalPages}
+      </p>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <ChevronLeft className="mr-1 h-4 w-4" />
+          Anterior
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+        >
+          Seguinte
+          <ChevronRight className="ml-1 h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function formatValue(value: unknown, column: ReportColumn) {
   if (value === null || value === undefined || value === "") return "—";
   if (column.format === "date") {
     return new Date(String(value)).toLocaleDateString("pt-MZ");
+  }
+  if (column.key === "paymentMethod") {
+    const labels: Record<string, string> = {
+      CASH: "Dinheiro",
+      CARD: "Cartão",
+      BANK_TRANSFER: "Transferência bancária",
+      EMOLA: "e-Mola",
+      MPESA: "M-Pesa",
+    };
+    const method = String(value).toUpperCase();
+    return labels[method] ?? String(value);
   }
   if (column.format === "money") {
     return Number(value).toLocaleString("pt-MZ", {
@@ -203,14 +345,15 @@ function csvEscape(value: string) {
 
 export default function ReportsPage() {
   const { data: session } = useSessionData();
+  const userId = session?.user?.id;
   const isAdmin =
     session?.user.role === "ADMIN" || isSuperAdminEmail(session?.user.email);
   const [activeReport, setActiveReport] = useState<ReportType>("debtors");
-  const [from, setFrom] = useState(() => {
-    const today = new Date();
-    return localDateValue(new Date(today.getFullYear(), today.getMonth(), 1));
-  });
-  const [to, setTo] = useState(() => localDateValue(new Date()));
+  const [dateRange, setDateRange] = useState(defaultReportDateRange);
+  const [appliedDateRange, setAppliedDateRange] = useState(defaultReportDateRange);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isUrlInitialized, setIsUrlInitialized] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [notices, setNotices] = useState<CutNotice[]>([]);
   const [cutOrders, setCutOrders] = useState<CutOrder[]>([]);
@@ -224,9 +367,46 @@ export default function ReportsPage() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [busyNoticeId, setBusyNoticeId] = useState<string | null>(null);
+  const [cutConfirmationNotice, setCutConfirmationNotice] =
+    useState<CutNotice | null>(null);
+  const [selectedCutMeterId, setSelectedCutMeterId] = useState("");
+
+  const { from, to } = dateRange;
+  const { from: appliedFrom, to: appliedTo } = appliedDateRange;
 
   useEffect(() => {
-    if (!session?.user) return;
+    const params = new URLSearchParams(window.location.search);
+    const typeParam = params.get("type");
+    const reportType = isReportType(typeParam)
+      ? typeParam
+      : "debtors";
+    const defaults = defaultReportDateRange();
+    const fromParam = params.get("from");
+    const toParam = params.get("to");
+    let initialRange = {
+      from: isValidDateValue(fromParam) ? fromParam : defaults.from,
+      to: isValidDateValue(toParam) ? toParam : defaults.to,
+    };
+
+    if (initialRange.from > initialRange.to) initialRange = defaults;
+
+    setActiveReport(reportType);
+    setDateRange(initialRange);
+    setAppliedDateRange(initialRange);
+    const initialSearch = params.get("search")?.trim() ?? "";
+    setSearchTerm(initialSearch);
+    setCurrentPage(1);
+    updateReportsUrl(
+      reportType,
+      initialRange.from,
+      initialRange.to,
+      initialSearch,
+    );
+    setIsUrlInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
     let active = true;
 
     fetch("/api/admin/reports/settings")
@@ -251,10 +431,10 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [session, isAdmin]);
+  }, [userId, isAdmin]);
 
   useEffect(() => {
-    if (!session?.user) return;
+    if (!isUrlInitialized || !userId) return;
     let active = true;
     setIsLoading(true);
     setError("");
@@ -276,7 +456,11 @@ export default function ReportsPage() {
           return;
         }
 
-        const params = new URLSearchParams({ type: activeReport, from, to });
+        const params = new URLSearchParams({
+          type: activeReport,
+          from: appliedFrom,
+          to: appliedTo,
+        });
         const response = await fetch(`/api/admin/reports?${params}`);
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Falha ao gerar relatório.");
@@ -295,7 +479,41 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [session, activeReport, from, to]);
+  }, [isUrlInitialized, userId, activeReport, appliedFrom, appliedTo]);
+
+  function selectReport(type: ReportType) {
+    if (hasReportDateRange(type) && from > to) {
+      toast.error("A data inicial não pode ser posterior à data final.");
+      return;
+    }
+
+    setActiveReport(type);
+    setCurrentPage(1);
+    if (hasReportDateRange(type)) {
+      setAppliedDateRange(dateRange);
+      updateReportsUrl(type, from, to, searchTerm);
+    } else {
+      updateReportsUrl(type, appliedFrom, appliedTo, searchTerm);
+    }
+  }
+
+  function applyDateFilter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (from > to) {
+      toast.error("A data inicial não pode ser posterior à data final.");
+      return;
+    }
+
+    setAppliedDateRange(dateRange);
+    setCurrentPage(1);
+    updateReportsUrl(activeReport, from, to, searchTerm);
+  }
+
+  function updateSearch(value: string) {
+    setSearchTerm(value);
+    setCurrentPage(1);
+    updateReportsUrl(activeReport, appliedFrom, appliedTo, value);
+  }
 
   const report =
     activeReport === "notices" || activeReport === "cutOrders"
@@ -310,6 +528,42 @@ export default function ReportsPage() {
       maximumFractionDigits: 2,
     })}${suffix}`;
   }, [activeReport, report, summary]);
+
+  const filteredRows = rows.filter((row) =>
+    matchesSearch(
+      searchTerm,
+      row.name,
+      row.client,
+      row.meterNumber,
+      row.meterNumbers,
+    ),
+  );
+  const filteredNotices = notices.filter((notice) =>
+    matchesSearch(
+      searchTerm,
+      notice.client.name,
+      notice.client.meterNumbers,
+    ),
+  );
+  const filteredCutOrders = cutOrders.filter((order) =>
+    matchesSearch(
+      searchTerm,
+      order.client.name,
+      order.meter.meterNumber,
+    ),
+  );
+  const visibleRows = filteredRows.slice(
+    (currentPage - 1) * REPORT_PAGE_SIZE,
+    currentPage * REPORT_PAGE_SIZE,
+  );
+  const visibleNotices = filteredNotices.slice(
+    (currentPage - 1) * REPORT_PAGE_SIZE,
+    currentPage * REPORT_PAGE_SIZE,
+  );
+  const visibleCutOrders = filteredCutOrders.slice(
+    (currentPage - 1) * REPORT_PAGE_SIZE,
+    currentPage * REPORT_PAGE_SIZE,
+  );
 
   async function saveNoticeSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -358,7 +612,7 @@ export default function ReportsPage() {
     link.download =
       activeReport === "debtors"
         ? `relatorio-${activeReport}-${localDateValue(new Date())}.csv`
-        : `relatorio-${activeReport}-${from}-${to}.csv`;
+        : `relatorio-${activeReport}-${appliedFrom}-${appliedTo}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -389,7 +643,7 @@ export default function ReportsPage() {
       const period =
         activeReport === "debtors"
           ? `Situação em ${new Date().toLocaleDateString("pt-MZ")}`
-          : `Período: ${from} a ${to}`;
+          : `Período: ${appliedFrom} a ${appliedTo}`;
       pdf.text(`${period} · Gerado em ${new Date().toLocaleString("pt-MZ")}`, margin, 36);
       pdf.setFillColor(239, 247, 243);
       pdf.rect(margin, 42, contentWidth, 10, "F");
@@ -428,7 +682,7 @@ export default function ReportsPage() {
         y += rowHeight;
       });
 
-      pdf.save(`relatorio-${activeReport}-${from}-${to}.pdf`);
+      pdf.save(`relatorio-${activeReport}-${appliedFrom}-${appliedTo}.pdf`);
     } catch (exportError) {
       console.error("Erro ao exportar relatório PDF:", exportError);
       toast.error("Não foi possível exportar o relatório PDF.");
@@ -600,6 +854,64 @@ export default function ReportsPage() {
     }
   }
 
+  function openCutConfirmation(notice: CutNotice) {
+    const firstActiveMeter = notice.client.meters.find(
+      (meter) => meter.isCurrentMeter && meter.status === "ACTIVE",
+    );
+    setSelectedCutMeterId(firstActiveMeter?.id ?? "");
+    setCutConfirmationNotice(notice);
+  }
+
+  async function confirmMeterCut() {
+    if (!cutConfirmationNotice || !selectedCutMeterId) return;
+
+    setBusyNoticeId(cutConfirmationNotice.id);
+    try {
+      const response = await fetch("/api/admin/reports/notices", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: cutConfirmationNotice.id,
+          meterId: selectedCutMeterId,
+          action: "confirm-cut",
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível confirmar o corte.");
+      }
+
+      setNotices((current) =>
+        current.map((notice) =>
+          notice.id === cutConfirmationNotice.id
+            ? {
+                ...notice,
+                client: {
+                  ...notice.client,
+                  meters: notice.client.meters.map((meter) =>
+                    meter.id === selectedCutMeterId
+                      ? { ...meter, status: "INACTIVE" }
+                      : meter,
+                  ),
+                },
+              }
+            : notice,
+        ),
+      );
+      setCutConfirmationNotice(null);
+      setSelectedCutMeterId("");
+      toast.success("Corte confirmado; o contador foi marcado como inactivo.");
+    } catch (cutError) {
+      toast.error(
+        cutError instanceof Error
+          ? cutError.message
+          : "Não foi possível confirmar o corte.",
+      );
+    } finally {
+      setBusyNoticeId(null);
+    }
+  }
+
   return (
     <div className="space-y-6 p-4 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -704,11 +1016,21 @@ export default function ReportsPage() {
             variant={activeReport === tab.value ? "default" : "outline"}
             size="sm"
             className="shrink-0"
-            onClick={() => setActiveReport(tab.value)}
+            onClick={() => selectReport(tab.value)}
           >
             {tab.label}
           </Button>
         ))}
+      </div>
+
+      <div className="max-w-md space-y-2">
+        <Label htmlFor="report-search">Pesquisar por nome ou número de contador</Label>
+        <Input
+          id="report-search"
+          value={searchTerm}
+          onChange={(event) => updateSearch(event.target.value)}
+          placeholder="Nome do cliente ou número do contador..."
+        />
       </div>
 
       {activeReport === "notices" ? (
@@ -723,9 +1045,11 @@ export default function ReportsPage() {
           <CardContent>
             {isLoading ? (
               <div className="py-8 text-center text-neutral-medium">A carregar avisos...</div>
-            ) : notices.length === 0 ? (
+            ) : filteredNotices.length === 0 ? (
               <div className="py-8 text-center text-neutral-medium">
-                Ainda não há avisos. São criados automaticamente quando os critérios configurados são atingidos.
+                {searchTerm
+                  ? "Não foram encontrados avisos para esta pesquisa."
+                  : "Ainda não há avisos. São criados automaticamente quando os critérios configurados são atingidos."}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -744,7 +1068,7 @@ export default function ReportsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {notices.map((notice) => (
+                    {visibleNotices.map((notice) => (
                       <TableRow key={notice.id}>
                         <TableCell className="font-medium">{notice.client.name}</TableCell>
                         <TableCell>{notice.client.phone}</TableCell>
@@ -805,12 +1129,34 @@ export default function ReportsPage() {
                               Marcar entregue
                             </Button>
                           )}
+                          {notice.source === "AUTOMATIC" &&
+                            notice.status === "DELIVERED" &&
+                            notice.client.meters.some(
+                              (meter) =>
+                                meter.isCurrentMeter && meter.status === "ACTIVE",
+                            ) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyNoticeId === notice.id}
+                                onClick={() => openCutConfirmation(notice)}
+                              >
+                                Confirmar corte
+                              </Button>
+                            )}
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </div>
+            )}
+            {!isLoading && (
+              <ReportPagination
+                page={currentPage}
+                total={filteredNotices.length}
+                onPageChange={setCurrentPage}
+              />
             )}
           </CardContent>
         </Card>
@@ -828,9 +1174,9 @@ export default function ReportsPage() {
               <div className="py-8 text-center text-neutral-medium">
                 A carregar ordens de corte...
               </div>
-            ) : cutOrders.length === 0 ? (
+            ) : filteredCutOrders.length === 0 ? (
               <div className="py-8 text-center text-neutral-medium">
-                Ainda não existem ordens de corte importadas.
+                Não existem ordens de corte para esta pesquisa.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -846,7 +1192,7 @@ export default function ReportsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {cutOrders.map((order) => (
+                    {visibleCutOrders.map((order) => (
                       <TableRow key={order.id}>
                         <TableCell className="font-medium">
                           {order.client.name}
@@ -876,6 +1222,13 @@ export default function ReportsPage() {
                 </Table>
               </div>
             )}
+            {!isLoading && (
+              <ReportPagination
+                page={currentPage}
+                total={filteredCutOrders.length}
+                onPageChange={setCurrentPage}
+              />
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -903,24 +1256,45 @@ export default function ReportsPage() {
                     {new Date().toLocaleDateString("pt-MZ")}
                   </CardTitle>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      aria-label="Data inicial"
-                      type="date"
-                      value={from}
-                      max={to}
-                      onChange={(event) => setFrom(event.target.value)}
-                    />
-                    <span className="text-neutral-medium">a</span>
-                    <Input
-                      aria-label="Data final"
-                      type="date"
-                      value={to}
-                      min={from}
-                      max={localDateValue(new Date())}
-                      onChange={(event) => setTo(event.target.value)}
-                    />
-                  </div>
+                  <form onSubmit={applyDateFilter} className="space-y-3">
+                    <div className="flex items-end gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="report-date-from">Data inicial</Label>
+                        <Input
+                          id="report-date-from"
+                          type="date"
+                          value={from}
+                          max={to}
+                          onChange={(event) =>
+                            setDateRange((current) => ({
+                              ...current,
+                              from: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                      <span className="pb-2 text-neutral-medium">a</span>
+                      <div className="space-y-1">
+                        <Label htmlFor="report-date-to">Data final</Label>
+                        <Input
+                          id="report-date-to"
+                          type="date"
+                          value={to}
+                          min={from}
+                          max={localDateValue(new Date())}
+                          onChange={(event) =>
+                            setDateRange((current) => ({
+                              ...current,
+                              to: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <Button type="submit" size="sm" disabled={isLoading}>
+                      Filtrar
+                    </Button>
+                  </form>
                 )}
               </CardHeader>
             </Card>
@@ -934,9 +1308,9 @@ export default function ReportsPage() {
             <CardContent>
               {isLoading ? (
                 <div className="py-8 text-center text-neutral-medium">A gerar relatório...</div>
-              ) : rows.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
                 <div className="py-8 text-center text-neutral-medium">
-                  Não existem registos para o período seleccionado.
+                  Não existem registos para a pesquisa e período seleccionados.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -949,7 +1323,7 @@ export default function ReportsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {rows.map((row) => (
+                      {visibleRows.map((row) => (
                         <TableRow key={String(row.id)}>
                           {report?.columns.map((column) => (
                             <TableCell key={column.key}>
@@ -962,10 +1336,84 @@ export default function ReportsPage() {
                   </Table>
                 </div>
               )}
+              {!isLoading && (
+                <ReportPagination
+                  page={currentPage}
+                  total={filteredRows.length}
+                  onPageChange={setCurrentPage}
+                />
+              )}
             </CardContent>
           </Card>
         </>
       )}
+
+      <Dialog
+        open={cutConfirmationNotice !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCutConfirmationNotice(null);
+            setSelectedCutMeterId("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar corte</DialogTitle>
+            <DialogDescription>
+              Escolha o contador de {cutConfirmationNotice?.client.name} que foi
+              desligado. O seu estado passará a inactivo.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="cut-meter">Contador</Label>
+            <select
+              id="cut-meter"
+              className="h-10 w-full rounded-md border border-neutral-300 bg-background px-3 text-sm"
+              value={selectedCutMeterId}
+              onChange={(event) => setSelectedCutMeterId(event.target.value)}
+            >
+              <option value="" disabled>
+                Seleccione um contador
+              </option>
+              {cutConfirmationNotice?.client.meters
+                .filter(
+                  (meter) =>
+                    meter.isCurrentMeter && meter.status === "ACTIVE",
+                )
+                .map((meter) => (
+                  <option key={meter.id} value={meter.id}>
+                    {meter.meterNumber}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setCutConfirmationNotice(null);
+                setSelectedCutMeterId("");
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                !selectedCutMeterId ||
+                busyNoticeId === cutConfirmationNotice?.id
+              }
+              onClick={() => void confirmMeterCut()}
+            >
+              {busyNoticeId === cutConfirmationNotice?.id
+                ? "A confirmar..."
+                : "Confirmar corte"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
