@@ -44,7 +44,6 @@ interface Meter {
   contractId: string;
   meterNumber: string;
   serialNumber: string;
-  zone: "A" | "B" | null;
   status: string;
   installationDate: string;
   lastReading: string;
@@ -225,7 +224,6 @@ export default function MetersPage() {
                   <TableRow>
                     <TableHead>Nº Contador</TableHead>
                     <TableHead>Nº Série</TableHead>
-                    <TableHead>Zona</TableHead>
                     <TableHead>Cliente</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead>Última Leitura</TableHead>
@@ -243,7 +241,6 @@ export default function MetersPage() {
                         {meter.meterNumber}
                       </TableCell>
                       <TableCell>{meter.serialNumber}</TableCell>
-                      <TableCell>{meter.zone ? `Zona ${meter.zone}` : "—"}</TableCell>
                       <TableCell>
                         {meter.contract?.client? (
                           <button

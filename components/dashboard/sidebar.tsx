@@ -29,7 +29,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       { href: "/dashboard/plan", label: "Plano e pagamento", icon: CreditCard },
       { href: "/dashboard/referrals", label: "Referências e descontos", icon: Gift },
       { href: "/dashboard/clients", label: "Clientes", icon: Users },
-      { href: "/dashboard/client-import", label: "Carregar mapa", icon: FileSpreadsheet },
+      //{ href: "/dashboard/client-import", label: "Carregar mapa", icon: FileSpreadsheet },
       { href: "/dashboard/readings", label: "Leituras de Contadores", icon: FileText },
       { href: "/dashboard/meters", label: "Contadores", icon: FileText },
       { href: "/dashboard/invoices", label: "Facturas", icon: FileText },
