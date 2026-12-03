@@ -169,6 +169,8 @@ function isValidDateFilter(value: string | null): value is string {
 
 export default function MeterReadingsPage() {
   const { data: session } = useSessionData();
+  const userId = session?.user?.id;
+  const userRole = session?.user?.role;
   const [meters, setMeters] = useState<ClientMeter[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -207,7 +209,7 @@ export default function MeterReadingsPage() {
   const [historyPagination, setHistoryPagination] =
     useState<ReadingHistoryPagination>({
       page: 1,
-      pageSize: 100,
+      pageSize: 10,
       total: 0,
       totalPages: 0,
     });
@@ -282,7 +284,7 @@ export default function MeterReadingsPage() {
         setHistoryRows([]);
         setHistoryPagination({
           page,
-          pageSize: 100,
+          pageSize: 10,
           total: 0,
           totalPages: 0,
         });
@@ -301,8 +303,8 @@ export default function MeterReadingsPage() {
   useEffect(() => {
     const fetchMeters = async () => {
       if (
-        !session?.user ||
-        (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
+        !userId ||
+        (userRole !== "ADMIN" && userRole !== "CASHIER")
       )
         return;
 
@@ -321,20 +323,21 @@ export default function MeterReadingsPage() {
     };
 
     fetchMeters();
-  }, [session]);
+  }, [userId, userRole]);
 
   useEffect(() => {
     if (
       !areHistoryFiltersInitialized ||
-      !session?.user ||
-      (session.user.role !== "ADMIN" && session.user.role !== "CASHIER")
+      !userId ||
+      (userRole !== "ADMIN" && userRole !== "CASHIER")
     ) {
       return;
     }
     void loadReadingHistory(historyFilters.page, historyFilters);
   }, [
     areHistoryFiltersInitialized,
-    session,
+    userId,
+    userRole,
     historyFilters,
     loadReadingHistory,
   ]);
@@ -974,9 +977,9 @@ export default function MeterReadingsPage() {
                     <TableHead>Leitura actual (m³)</TableHead>
                     <TableHead>Consumo (m³)</TableHead>
                     <TableHead>Factura / pagamentos</TableHead>
-                    <TableHead>Notas</TableHead>
                     <TableHead>Registado por</TableHead>
                     <TableHead>Acção</TableHead>
+                    <TableHead>Notas</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1092,28 +1095,6 @@ export default function MeterReadingsPage() {
                             ))
                           )}
                         </TableCell>
-                        <TableCell className="min-w-48">
-                          {isEditing ? (
-                            <Input
-                              value={editingReadingNotes}
-                              onChange={(event) =>
-                                setEditingReadingNotes(event.target.value)
-                              }
-                              maxLength={2000}
-                              placeholder="Notas"
-                              aria-label={`Notas da leitura do contador ${row.meter.meterNumber}`}
-                              onKeyDown={(event) => {
-                                if (event.key === "Escape") cancelEditingReading();
-                                if (event.key === "Enter") {
-                                  event.preventDefault();
-                                  void saveReadingCorrection(row);
-                                }
-                              }}
-                            />
-                          ) : (
-                            row.notes || "-"
-                          )}
-                        </TableCell>
                         <TableCell>{row.recordedBy.name}</TableCell>
                         <TableCell className="whitespace-nowrap">
                           <div className="flex flex-wrap gap-1">
@@ -1220,6 +1201,43 @@ export default function MeterReadingsPage() {
                               </Tooltip>
                             )}
                           </div>
+                        </TableCell>
+                        <TableCell className="min-w-36">
+                          <details>
+                            <summary className="cursor-pointer text-primary underline">
+                              {isEditing
+                                ? "Editar notas"
+                                : row.notes
+                                  ? "Ver notas"
+                                  : "Sem notas"}
+                            </summary>
+                            <div className="pt-2">
+                              {isEditing ? (
+                                <Input
+                                  value={editingReadingNotes}
+                                  onChange={(event) =>
+                                    setEditingReadingNotes(event.target.value)
+                                  }
+                                  maxLength={2000}
+                                  placeholder="Notas"
+                                  aria-label={`Notas da leitura do contador ${row.meter.meterNumber}`}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Escape") {
+                                      cancelEditingReading();
+                                    }
+                                    if (event.key === "Enter") {
+                                      event.preventDefault();
+                                      void saveReadingCorrection(row);
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <p className="whitespace-pre-wrap break-words text-sm">
+                                  {row.notes || "Sem notas registadas."}
+                                </p>
+                              )}
+                            </div>
+                          </details>
                         </TableCell>
                       </TableRow>
                     );

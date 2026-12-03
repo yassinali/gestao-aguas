@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 import { prisma } from "@/lib/prisma";
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 10;
 const MAPUTO_OFFSET_HOURS = 2;
 
 function getMaputoDayStart(value: string): Date | null {
