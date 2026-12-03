@@ -32,7 +32,7 @@ interface Payment {
 interface Invoice {
   id: string;
   invoiceNumber: string;
-  consumption: number;
+  consumption: number | string;
   totalAmount: number;
   lateFeeAmount: number;
   payments: Payment[];
@@ -41,6 +41,17 @@ interface Invoice {
   isEstimated: boolean;
   issuanceDate: string;
   dueDate: string;
+  billedConsumption: number | string;
+  estimatedConsumptionApplied: number | string;
+  consumptionCreditApplied: number | string;
+  consumptionCreditRemaining: number | string;
+  reconciledEstimates: {
+    estimatedConsumption: number | string;
+    estimatedInvoice: {
+      invoiceNumber: string;
+      estimatedForPeriod: string | null;
+    };
+  }[];
   remainingAmount?: number; // Calculado dinamicamente
 }
 
@@ -225,7 +236,37 @@ export default function ClientInvoicesPage() {
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>{invoice.consumption}</TableCell>
+                      <TableCell>
+                        <div>Medido: {Number(invoice.consumption).toLocaleString("pt-MZ")} m³</div>
+                        {invoice.reconciledEstimates.length > 0 ||
+                        Number(invoice.consumptionCreditApplied) > 0 ||
+                        Number(invoice.consumptionCreditRemaining) > 0 ? (
+                          <div className="mt-1 space-y-0.5 text-xs text-neutral-medium">
+                            <div>
+                              Estimativas já facturadas:{" "}
+                              {invoice.reconciledEstimates
+                                .reduce(
+                                  (sum, estimate) =>
+                                    sum + Number(estimate.estimatedConsumption),
+                                  0,
+                                )
+                                .toLocaleString("pt-MZ")} m³
+                            </div>
+                            <div>
+                              Descontadas agora:{" "}
+                              {Number(invoice.estimatedConsumptionApplied).toLocaleString("pt-MZ")} m³
+                              {" · "}Crédito aplicado:{" "}
+                              {Number(invoice.consumptionCreditApplied).toLocaleString("pt-MZ")} m³
+                            </div>
+                            <div>
+                              Facturado agora:{" "}
+                              {Number(invoice.billedConsumption).toLocaleString("pt-MZ")} m³
+                              {" · "}Crédito restante:{" "}
+                              {Number(invoice.consumptionCreditRemaining).toLocaleString("pt-MZ")} m³
+                            </div>
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="font-semibold">
                         {Number(invoice.totalAmount).toFixed(2)} MT
                         {Number(invoice.lateFeeAmount) > 0 && (

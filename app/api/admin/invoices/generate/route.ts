@@ -6,6 +6,7 @@ import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { nextInvoiceNumber } from "@/lib/invoice-number"
+import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation"
 
 export async function POST(request: Request) {
   try {
@@ -39,13 +40,6 @@ export async function POST(request: Request) {
     if (reading.companyId !== companyId) {
       return NextResponse.json({ error: "Leitura não pertence à empresa seleccionada." }, { status: 403 })
     }
-  //  if (reading.isInitialReading) {
-  //     return NextResponse.json(
-  //       { error: "Uma primeira leitura é apenas um valor-base e não pode gerar factura." },
-  //       { status: 409 },
-  //     )
-  //   } 
-
     // Busca dados da empresa para calcular cobrança
     const company = await prisma.company.findUnique({
       where: { id: companyId },
@@ -63,15 +57,18 @@ export async function POST(request: Request) {
     const minCubicMeters = new Decimal(company.minimumCubicMeters)
 
     // Calcula consumo e totalAmount usando Decimal
-    const consumption = readingValue.minus(previousValue)
-    const totalAmount = Decimal.max(consumption, minCubicMeters)
-  .mul(unitPrice)
-  .add(baseCharge)
-
-    // Gera invoice
     const invoice = await prisma.$transaction(async (transaction) => {
+      const reconciliation = await reconcileInvoiceConsumption(
+        transaction,
+        reading,
+      );
+      const consumption = reconciliation.measuredConsumption;
+      const billedConsumption = reconciliation.billedConsumption;
+      const totalAmount = Decimal.max(billedConsumption, minCubicMeters)
+        .mul(unitPrice)
+        .add(baseCharge);
       const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
-      return transaction.invoice.create({
+      const createdInvoice = await transaction.invoice.create({
         data: {
           companyId,
           contractId: reading.contractId,
@@ -80,13 +77,35 @@ export async function POST(request: Request) {
           previousReading: previousValue,
           currentReading: readingValue,
           consumption,
+          billedConsumption,
+          estimatedConsumptionApplied:
+            reconciliation.estimatedConsumptionApplied,
+          consumptionCreditApplied: reconciliation.consumptionCreditApplied,
+          consumptionCreditRemaining:
+            reconciliation.consumptionCreditRemaining,
           baseCharge,
           unitPrice,
           totalAmount,
           dueDate: new Date(new Date().setDate(new Date().getDate() + 15)),
           issuedById: session.user.id,
+          notes:
+            reconciliation.estimates.length ||
+            reconciliation.consumptionCreditApplied.gt(0) ||
+            reconciliation.consumptionCreditRemaining.gt(0)
+              ? `Acerto de estimativas: consumo medido ${consumption.toString()} m³; consumo facturado ${billedConsumption.toString()} m³.`
+              : undefined,
         },
       });
+      if (reconciliation.estimates.length) {
+        await transaction.invoiceEstimateReconciliation.createMany({
+          data: reconciliation.estimates.map((estimate) => ({
+            actualInvoiceId: createdInvoice.id,
+            estimatedInvoiceId: estimate.id,
+            estimatedConsumption: estimate.billedConsumption,
+          })),
+        });
+      }
+      return createdInvoice;
     })
 
     return NextResponse.json({ invoice })

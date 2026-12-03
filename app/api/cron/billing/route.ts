@@ -221,7 +221,7 @@ export async function GET(request: Request) {
           },
           orderBy: { issuanceDate: "desc" },
           take: company.estimatedInvoiceSampleSize,
-          select: { totalAmount: true, consumption: true },
+          select: { totalAmount: true, billedConsumption: true },
         })
 
         const estimatedTotal = previousInvoices.length
@@ -236,7 +236,7 @@ export async function GET(request: Request) {
         const estimatedConsumption = previousInvoices.length
           ? previousInvoices
               .reduce(
-                (sum, invoice) => sum.plus(invoice.consumption),
+                (sum, invoice) => sum.plus(invoice.billedConsumption),
                 new Prisma.Decimal(0),
               )
               .div(previousInvoices.length)
@@ -254,6 +254,7 @@ export async function GET(request: Request) {
               previousReading: meter.lastReading,
               currentReading: meter.lastReading.plus(estimatedConsumption),
               consumption: estimatedConsumption,
+              billedConsumption: estimatedConsumption,
               baseCharge: company.minimumCharge,
               unitPrice: company.pricePerCubicMeter,
               totalAmount: estimatedTotal,

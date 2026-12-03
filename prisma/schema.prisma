@@ -362,6 +362,10 @@ model Invoice {
   previousReading Decimal
   currentReading  Decimal
   consumption     Decimal
+  billedConsumption            Decimal @default(0) @db.Decimal(12, 3)
+  estimatedConsumptionApplied  Decimal @default(0) @db.Decimal(12, 3)
+  consumptionCreditApplied     Decimal @default(0) @db.Decimal(12, 3)
+  consumptionCreditRemaining   Decimal @default(0) @db.Decimal(12, 3)
 
   baseCharge         Decimal
   unitPrice          Decimal
@@ -380,6 +384,8 @@ model Invoice {
   issuedBy   User   @relation("IssuedBy", fields: [issuedById], references: [id])
 
   payments Payment[]
+  reconciledEstimates InvoiceEstimateReconciliation[] @relation("ActualInvoice")
+  reconciledBy        InvoiceEstimateReconciliation?  @relation("EstimatedInvoice")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -392,6 +398,18 @@ model Invoice {
   @@index([status])
   @@index([dueDate])
   @@map("invoices")
+}
+
+model InvoiceEstimateReconciliation {
+  id                    String   @id @default(cuid())
+  actualInvoiceId       String
+  actualInvoice         Invoice  @relation("ActualInvoice", fields: [actualInvoiceId], references: [id], onDelete: Cascade)
+  estimatedInvoiceId    String   @unique
+  estimatedInvoice      Invoice  @relation("EstimatedInvoice", fields: [estimatedInvoiceId], references: [id], onDelete: Cascade)
+  estimatedConsumption  Decimal  @db.Decimal(12, 3)
+  createdAt             DateTime @default(now())
+
+  @@index([actualInvoiceId])
 }
 
 enum InvoiceStatus {

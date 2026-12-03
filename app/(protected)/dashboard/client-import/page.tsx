@@ -160,7 +160,8 @@ export default function ClientImportPage() {
 
       setPreviewRows(data.rows);
       const invalidRows = data.rows.filter(
-        (row: ImportPreviewRow) => row.validationError,
+        (row: ImportPreviewRow) =>
+          getRowError(row, data.rows as ImportPreviewRow[]) !== null,
       ).length;
       if (invalidRows) {
         toast.error(`${invalidRows} contador(es) precisam de correcção antes de importar.`);
@@ -209,7 +210,7 @@ export default function ClientImportPage() {
               ...row,
               readingMode: value,
               previousReading:
-                value === "INITIAL" ? "" : row.previousReading,
+                value === "INITIAL" ? "0" : row.previousReading,
               validationError: canClearValidationError(
                 row.validationError,
                 "readingMode",
@@ -362,7 +363,13 @@ export default function ClientImportPage() {
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>
-                  Corrija os erros bloqueantes. Avisos de leitura ausente ou
+                  Linhas a corrigir:{" "}
+                  {rowErrors
+                    .flatMap((error, index) =>
+                      error ? [previewRows[index].rowNumber] : [],
+                    )
+                    .join(", ") || "verifique a tabela"}
+                  . Corrija os erros bloqueantes. Avisos de leitura ausente ou
                   inferior à anterior ficam visíveis, mas não impedem gravar os
                   dados do cliente e do contador.
                 </AlertDescription>
@@ -395,13 +402,22 @@ export default function ClientImportPage() {
                         key={row.rowKey}
                         className={
                           error
-                            ? "bg-red-50"
+                              ? "bg-red-100 outline outline-1 outline-red-300"
                             : row.readingMode === "NO_READING"
                               ? "bg-amber-50"
                               : ""
                         }
                       >
-                        <TableCell>{row.rowNumber}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <span>{row.rowNumber}</span>
+                              {error && (
+                                <span className="font-semibold text-red-700">
+                                  Corrigir
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
                         <TableCell>
                           <select
                             aria-label={`Zona da linha ${row.rowNumber}`}
@@ -473,9 +489,7 @@ export default function ClientImportPage() {
                           </select>
                         </TableCell>
                         <TableCell>
-                          {row.readingMode === "INITIAL"
-                            ? "—"
-                            : previous !== null && current !== null && current >= previous
+                          {previous !== null && current !== null && current >= previous
                             ? (current - previous).toLocaleString("pt-MZ")
                             : "—"}
                         </TableCell>
@@ -517,7 +531,7 @@ export default function ClientImportPage() {
             <div className="flex justify-end">
               <Button
                 type="button"
-              //  disabled={!canConfirm || isImporting || isPreviewing}
+                disabled={!canConfirm || isImporting || isPreviewing}
                 onClick={handleConfirm}
               >
                 {isImporting

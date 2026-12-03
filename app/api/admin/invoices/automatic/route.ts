@@ -5,6 +5,7 @@ import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-com
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getCurrentMaputoMonth, getMaputoMonthRange } from "@/lib/maputo-month";
 import { nextInvoiceNumber } from "@/lib/invoice-number";
+import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation";
 import { prisma } from "@/lib/prisma";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 
@@ -50,6 +51,7 @@ async function getMonthlyCandidates(companyId: string, month: string) {
             previousReading: true,
             consumption: true,
             isInitialReading: true,
+            readingDate: true,
           },
         },
       },
@@ -66,7 +68,7 @@ async function getMonthlyCandidates(companyId: string, month: string) {
         issuanceDate: { gte: range.start, lt: range.end },
         status: { not: "CANCELED" },
       },
-      select: { meterId: true },
+      select: { meterId: true, isEstimated: true },
     }),
     prisma.invoice.findMany({
       where: {
@@ -77,6 +79,11 @@ async function getMonthlyCandidates(companyId: string, month: string) {
       select: { meterId: true },
     }),
   ]);
+  const actualInvoicedMeterIds = new Set(
+    invoices
+      .filter(({ isEstimated }) => !isEstimated)
+      .map(({ meterId }) => meterId),
+  );
   const invoicedMeterIds = new Set([
     ...invoices.map(({ meterId }) => meterId),
     ...periodEstimates.map(({ meterId }) => meterId),
@@ -85,14 +92,13 @@ async function getMonthlyCandidates(companyId: string, month: string) {
   const readingsToInvoice = meters.filter(
     (meter) =>
       meter.readings.length > 0 &&
-      !meter.readings[0].isInitialReading &&
-      !invoicedMeterIds.has(meter.id),
+      !actualInvoicedMeterIds.has(meter.id),
   );
   const metersWithoutReadings = meters.filter(
     (meter) => meter.readings.length === 0 && !invoicedMeterIds.has(meter.id),
   );
-  const initialReadingsSkipped = meters.filter(
-    (meter) => meter.readings[0]?.isInitialReading,
+  const initialReadingsAvailable = readingsToInvoice.filter(
+    (meter) => meter.readings[0].isInitialReading,
   ).length;
 
   return {
@@ -103,14 +109,14 @@ async function getMonthlyCandidates(companyId: string, month: string) {
     metersWithoutReadings,
     readingsAvailable: meters.filter(
       (meter) =>
-        meter.readings.length > 0 && !meter.readings[0].isInitialReading,
+        meter.readings.length > 0,
     ).length,
-    initialReadingsSkipped,
+    initialReadingsSkipped: 0,
+    initialReadingsAvailable,
     alreadyInvoiced:
       meters.length -
       readingsToInvoice.length -
-      metersWithoutReadings.length -
-      initialReadingsSkipped,
+      metersWithoutReadings.length,
   };
 }
 
@@ -142,6 +148,7 @@ export async function GET(request: Request) {
       readingsToInvoice: result.readingsToInvoice.length,
       metersWithoutReadings: result.metersWithoutReadings.length,
       initialReadingsSkipped: result.initialReadingsSkipped,
+      initialReadingsAvailable: result.initialReadingsAvailable,
       alreadyInvoiced: result.alreadyInvoiced,
     });
   } catch (error) {
@@ -234,6 +241,7 @@ export async function POST(request: Request) {
                     lt: result.range.end,
                   },
                   status: { not: "CANCELED" },
+                  isEstimated: false,
                 },
                 select: { id: true },
               }),
@@ -256,20 +264,26 @@ export async function POST(request: Request) {
                 },
                 orderBy: { readingDate: "desc" },
                 select: {
+                  companyId: true,
+                  meterId: true,
                   id: true,
                   reading: true,
                   previousReading: true,
                   consumption: true,
+                  readingDate: true,
                 },
               }),
             ]);
 
-          if (existingInvoice || existingEstimate) {
+          if (existingInvoice || (!reading && existingEstimate)) {
             skipped += 1;
             continue;
           }
 
-          if (reading && (!currentReading || currentReading.id !== reading.id)) {
+          if (
+            reading &&
+            (!currentReading || currentReading.id !== reading.id)
+          ) {
             skipped += 1;
             continue;
           }
@@ -283,24 +297,44 @@ export async function POST(request: Request) {
           let previousReading = meter.lastReading;
           let currentReadingValue: Prisma.Decimal;
           let consumption: Prisma.Decimal;
+          let billedConsumption: Prisma.Decimal;
           let totalAmount: Prisma.Decimal;
           let isEstimated = false;
           let estimatedForPeriod: Date | null = null;
           let notes: string;
+          let reconciliation:
+            | Awaited<ReturnType<typeof reconcileInvoiceConsumption>>
+            | null = null;
 
           if (reading) {
+            if (!currentReading) {
+              skipped += 1;
+              continue;
+            }
+            reconciliation = await reconcileInvoiceConsumption(
+              transaction,
+              currentReading,
+            );
             previousReading = reading.previousReading;
             currentReadingValue = reading.reading;
-            consumption = reading.consumption;
+            consumption = reconciliation.measuredConsumption;
+            billedConsumption = reconciliation.billedConsumption;
             const minimumCubicMeters = new Prisma.Decimal(
               result.company.minimumCubicMeters,
             );
-            totalAmount = consumption.lte(minimumCubicMeters)
+            totalAmount = billedConsumption.lte(minimumCubicMeters)
               ? baseCharge
               : baseCharge.plus(
-                  consumption.minus(minimumCubicMeters).mul(unitPrice),
+                  billedConsumption.minus(minimumCubicMeters).mul(unitPrice),
                 );
             notes = `Factura automática da leitura registada em ${month}.`;
+            if (
+              reconciliation.estimates.length > 0 ||
+              reconciliation.consumptionCreditApplied.gt(0) ||
+              reconciliation.consumptionCreditRemaining.gt(0)
+            ) {
+              notes += ` Acerto de estimativas: consumo medido ${consumption.toString()} m³; consumo facturado ${billedConsumption.toString()} m³.`;
+            }
           } else {
             const previousInvoices = await transaction.invoice.findMany({
               where: {
@@ -313,7 +347,7 @@ export async function POST(request: Request) {
               },
               orderBy: { issuanceDate: "desc" },
               take: result.company.estimatedInvoiceSampleSize,
-              select: { totalAmount: true, consumption: true },
+              select: { totalAmount: true, billedConsumption: true },
             });
 
             totalAmount = previousInvoices.length
@@ -328,13 +362,14 @@ export async function POST(request: Request) {
             consumption = previousInvoices.length
               ? previousInvoices
                   .reduce(
-                    (sum, invoice) => sum.plus(invoice.consumption),
+                    (sum, invoice) => sum.plus(invoice.billedConsumption),
                     new Prisma.Decimal(0),
                   )
                   .div(previousInvoices.length)
                   .toDecimalPlaces(3)
               : new Prisma.Decimal(result.company.minimumCubicMeters);
             currentReadingValue = previousReading.plus(consumption);
+            billedConsumption = consumption;
             isEstimated = true;
             estimatedForPeriod = result.range.start;
             notes = previousInvoices.length
@@ -343,7 +378,7 @@ export async function POST(request: Request) {
           }
 
           const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
-          await transaction.invoice.create({
+          const invoice = await transaction.invoice.create({
             data: {
               companyId,
               contractId: meter.contractId,
@@ -352,6 +387,13 @@ export async function POST(request: Request) {
               previousReading,
               currentReading: currentReadingValue,
               consumption,
+              billedConsumption,
+              estimatedConsumptionApplied:
+                reconciliation?.estimatedConsumptionApplied ?? new Prisma.Decimal(0),
+              consumptionCreditApplied:
+                reconciliation?.consumptionCreditApplied ?? new Prisma.Decimal(0),
+              consumptionCreditRemaining:
+                reconciliation?.consumptionCreditRemaining ?? new Prisma.Decimal(0),
               baseCharge,
               unitPrice,
               totalAmount,
@@ -362,6 +404,15 @@ export async function POST(request: Request) {
               issuedById: session.user.id,
             },
           });
+          if (reconciliation?.estimates.length) {
+            await transaction.invoiceEstimateReconciliation.createMany({
+              data: reconciliation.estimates.map((estimate) => ({
+                actualInvoiceId: invoice.id,
+                estimatedInvoiceId: estimate.id,
+                estimatedConsumption: estimate.billedConsumption,
+              })),
+            });
+          }
 
           if (isEstimated) estimatesCreated += 1;
           else readingsInvoiced += 1;

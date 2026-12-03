@@ -80,6 +80,17 @@ interface ClientInvoice {
   notes: string | null;
   meter: { meterNumber: string } | null;
   issuedBy: { name: string };
+  billedConsumption: number | string;
+  estimatedConsumptionApplied: number | string;
+  consumptionCreditApplied: number | string;
+  consumptionCreditRemaining: number | string;
+  reconciledEstimates: {
+    estimatedConsumption: number | string;
+    estimatedInvoice: {
+      invoiceNumber: string;
+      estimatedForPeriod: string | null;
+    };
+  }[];
   payments: { amount: number | string }[];
 }
 
@@ -788,15 +799,11 @@ export default function ClientDetailsPage() {
                       <TableCell>{reading.contractNumber}</TableCell>
                       <TableCell>{reading.meterNumber}</TableCell>
                       <TableCell>
-                        {reading.isInitialReading
-                          ? "— (primeira leitura)"
-                          : Number(reading.previousReading).toLocaleString("pt-MZ")}
+                        {Number(reading.previousReading).toLocaleString("pt-MZ")}
                       </TableCell>
                       <TableCell>{Number(reading.reading).toLocaleString("pt-MZ")}</TableCell>
                       <TableCell>
-                        {reading.isInitialReading
-                          ? "—"
-                          : Number(reading.consumption).toLocaleString("pt-MZ")}
+                        {Number(reading.consumption).toLocaleString("pt-MZ")}
                       </TableCell>
                       <TableCell>{reading.recordedBy.name}</TableCell>
                       <TableCell>{reading.notes || "-"}</TableCell>
@@ -867,7 +874,46 @@ export default function ClientDetailsPage() {
                           {Number(invoice.previousReading).toLocaleString("pt-MZ")} →{" "}
                           {Number(invoice.currentReading).toLocaleString("pt-MZ")}
                         </TableCell>
-                        <TableCell>{Number(invoice.consumption).toLocaleString("pt-MZ")} m³</TableCell>
+                        <TableCell>
+                          <div>Medido: {Number(invoice.consumption).toLocaleString("pt-MZ")} m³</div>
+                          {invoice.reconciledEstimates.length > 0 ||
+                          Number(invoice.consumptionCreditApplied) > 0 ||
+                          Number(invoice.consumptionCreditRemaining) > 0 ? (
+                            <div className="mt-1 space-y-0.5 text-xs text-neutral-medium">
+                              <div>
+                                Estimativas já facturadas:{" "}
+                                {invoice.reconciledEstimates
+                                  .reduce(
+                                    (sum, estimate) =>
+                                      sum + Number(estimate.estimatedConsumption),
+                                    0,
+                                  )
+                                  .toLocaleString("pt-MZ")} m³
+                              </div>
+                              <div>
+                                Descontadas agora:{" "}
+                                {Number(invoice.estimatedConsumptionApplied).toLocaleString("pt-MZ")} m³
+                                {" · "}Crédito aplicado:{" "}
+                                {Number(invoice.consumptionCreditApplied).toLocaleString("pt-MZ")} m³
+                              </div>
+                              <div>
+                                Facturado agora:{" "}
+                                {Number(invoice.billedConsumption).toLocaleString("pt-MZ")} m³
+                                {" · "}Crédito restante:{" "}
+                                {Number(invoice.consumptionCreditRemaining).toLocaleString("pt-MZ")} m³
+                              </div>
+                              {invoice.reconciledEstimates.map((estimate) => (
+                                <div key={estimate.estimatedInvoice.invoiceNumber}>
+                                  Factura estimada {estimate.estimatedInvoice.invoiceNumber}
+                                  {estimate.estimatedInvoice.estimatedForPeriod
+                                    ? ` (${formatDate(estimate.estimatedInvoice.estimatedForPeriod)})`
+                                    : ""}
+                                  : {Number(estimate.estimatedConsumption).toLocaleString("pt-MZ")} m³
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </TableCell>
                         <TableCell>
                           <div>{formatMoney(total)}</div>
                           <div className="text-xs text-neutral-medium">

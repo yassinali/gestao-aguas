@@ -471,8 +471,9 @@ export async function PUT(request: Request) {
     }
 
     const step = body.step as OnboardingStep;
+    const stepData = body.data;
     const stepIndex = stepIndexes[step];
-    const validation = validateStep(step, body.data);
+    const validation = validateStep(step, stepData);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
@@ -517,7 +518,7 @@ export async function PUT(request: Request) {
       }
 
       if (step === "general") {
-        const email = normalizeEmail(body.data.email);
+        const email = normalizeEmail(stepData.email);
         const duplicateCompany = await transaction.company.findFirst({
           where: {
             id: { not: companyId },

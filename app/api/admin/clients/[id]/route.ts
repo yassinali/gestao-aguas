@@ -155,6 +155,16 @@ export async function GET(
           include: {
             meter: { select: { meterNumber: true } },
             issuedBy: { select: { name: true } },
+            reconciledEstimates: {
+              include: {
+                estimatedInvoice: {
+                  select: {
+                    invoiceNumber: true,
+                    estimatedForPeriod: true,
+                  },
+                },
+              },
+            },
             payments: {
               orderBy: { paymentDate: "desc" },
               include: {

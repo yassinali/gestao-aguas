@@ -6,6 +6,7 @@ import { subscriptionWriteGuard } from "@/lib/subscription"
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company"
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { nextInvoiceNumber } from "@/lib/invoice-number"
+import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation"
 
 export async function GET(request: Request) {
   try {
@@ -27,6 +28,10 @@ export async function GET(request: Request) {
         id: true,
         invoiceNumber: true,
         consumption: true,
+        billedConsumption: true,
+        estimatedConsumptionApplied: true,
+        consumptionCreditApplied: true,
+        consumptionCreditRemaining: true,
         totalAmount: true,
         lateFeeAmount: true,
         isEstimated: true,
@@ -113,40 +118,51 @@ export async function POST(request: Request) {
     if (reading.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized - reading not in your company" }, { status: 403 })
     }
-    if (reading.isInitialReading) {
+    // Check if invoice already exists for this reading
+    const existingInvoice = await prisma.invoice.findFirst({
+      where: {
+        companyId,
+        meterId: reading.meterId,
+        previousReading: reading.previousReading,
+        currentReading: reading.reading,
+        consumption: reading.consumption,
+        issuanceDate: { gte: reading.readingDate },
+        isEstimated: false,
+        status: { not: "CANCELED" },
+      },
+      select: { id: true, invoiceNumber: true },
+    })
+
+    if (existingInvoice) {
       return NextResponse.json(
-        { error: "Uma primeira leitura é apenas um valor-base e não pode gerar factura." },
+        {
+          error: `A leitura já tem a factura ${existingInvoice.invoiceNumber}.`,
+        },
         { status: 409 },
       )
     }
 
-    // Check if invoice already exists for this reading
-    const existingInvoice = await prisma.invoice.findFirst({
-      where: {
-        meterId: body.readingId,
-      },
-    })
-
-    if (existingInvoice) {
-      return NextResponse.json({ error: "Invoice already exists for this reading" }, { status: 400 })
-    }
-
-    // Calculate charges
-    const consumption = reading.consumption
-    let totalAmount: Decimal
-
-    if (consumption.lte(company.minimumCubicMeters)) {
-      totalAmount = company.minimumCharge
-    } else {
-      totalAmount = company.minimumCharge.plus(
-        consumption.minus(company.minimumCubicMeters).times(company.pricePerCubicMeter),
-      )
-    }
-
-    // Create invoice
     const invoice = await prisma.$transaction(async (transaction) => {
+      const reconciliation = await reconcileInvoiceConsumption(
+        transaction,
+        reading,
+      );
+      const consumption = reconciliation.measuredConsumption;
+      const billedConsumption = reconciliation.billedConsumption;
+      let totalAmount: Decimal;
+
+      if (billedConsumption.lte(company.minimumCubicMeters)) {
+        totalAmount = company.minimumCharge;
+      } else {
+        totalAmount = company.minimumCharge.plus(
+          billedConsumption
+            .minus(company.minimumCubicMeters)
+            .times(company.pricePerCubicMeter),
+        );
+      }
+
       const invoiceNumber = await nextInvoiceNumber(transaction, companyId);
-      return transaction.invoice.create({
+      const createdInvoice = await transaction.invoice.create({
         data: {
           companyId,
           invoiceNumber,
@@ -154,14 +170,36 @@ export async function POST(request: Request) {
           meterId: reading.meterId,
           previousReading: reading.previousReading,
           currentReading: reading.reading,
-          consumption: reading.consumption,
+          consumption,
+          billedConsumption,
+          estimatedConsumptionApplied:
+            reconciliation.estimatedConsumptionApplied,
+          consumptionCreditApplied: reconciliation.consumptionCreditApplied,
+          consumptionCreditRemaining:
+            reconciliation.consumptionCreditRemaining,
           baseCharge: company.minimumCharge,
           unitPrice: company.pricePerCubicMeter,
           totalAmount,
           issuedById: session.user.id,
           dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          notes:
+            reconciliation.estimates.length ||
+            reconciliation.consumptionCreditApplied.gt(0) ||
+            reconciliation.consumptionCreditRemaining.gt(0)
+              ? `Acerto de estimativas: consumo medido ${consumption.toString()} m³; consumo facturado ${billedConsumption.toString()} m³.`
+              : undefined,
         },
       });
+      if (reconciliation.estimates.length) {
+        await transaction.invoiceEstimateReconciliation.createMany({
+          data: reconciliation.estimates.map((estimate) => ({
+            actualInvoiceId: createdInvoice.id,
+            estimatedInvoiceId: estimate.id,
+            estimatedConsumption: estimate.billedConsumption,
+          })),
+        });
+      }
+      return createdInvoice;
     })
 
     console.log(`[v0] Invoice created: ${invoice.invoiceNumber} for client ${reading.contract.clientId}`)

@@ -194,10 +194,7 @@ export async function PUT(
               readingDate: readings[index].readingDate,
               previousReading,
               reading: currentReading,
-              consumption:
-                index === targetIndex && readings[index].isInitialReading
-                  ? new Prisma.Decimal(0)
-                  : currentReading.minus(previousReading),
+              consumption: currentReading.minus(previousReading),
             });
             previousReading = currentReading;
           }

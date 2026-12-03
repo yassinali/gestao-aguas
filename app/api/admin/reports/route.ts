@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
@@ -71,8 +72,8 @@ export async function GET(request: Request) {
     let rows: Record<string, string | number | boolean | null>[] = [];
 
     if (type === "debtors") {
-      const overdueWhere = {
-        status: { in: ["PENDING", "OVERDUE"] as const },
+      const overdueWhere: Prisma.InvoiceWhereInput = {
+        status: { in: ["PENDING", "OVERDUE"] },
         dueDate: { lt: now },
       };
       const clients = await prisma.client.findMany({
@@ -232,13 +233,9 @@ export async function GET(request: Request) {
         client: reading.contract.client.name,
         contractNumber: reading.contract.contractNumber,
         meterNumber: reading.meter.meterNumber,
-        previousReading: reading.isInitialReading
-          ? null
-          : Number(reading.previousReading),
+        previousReading: Number(reading.previousReading),
         currentReading: Number(reading.reading),
-        consumption: reading.isInitialReading
-          ? null
-          : Number(reading.consumption),
+        consumption: Number(reading.consumption),
       }));
     } else {
       const clients = await prisma.client.findMany({

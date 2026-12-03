@@ -29,6 +29,7 @@ import {
   Upload,
   Search,
   Pencil,
+  Receipt,
   Save,
   X,
   ChevronLeft,
@@ -81,6 +82,18 @@ interface ImportPreviewRow {
 interface ReadingHistoryInvoice {
   id: string;
   invoiceNumber: string;
+  consumption: string;
+  billedConsumption: string;
+  estimatedConsumptionApplied: string;
+  consumptionCreditApplied: string;
+  consumptionCreditRemaining: string;
+  reconciledEstimates: {
+    estimatedConsumption: string;
+    estimatedInvoice: {
+      invoiceNumber: string;
+      estimatedForPeriod: string | null;
+    };
+  }[];
   status: string;
   isEstimated: boolean;
   dueDate: string;
@@ -178,6 +191,9 @@ export default function MeterReadingsPage() {
   const [editingReadingValue, setEditingReadingValue] = useState("");
   const [editingReadingNotes, setEditingReadingNotes] = useState("");
   const [savingReadingId, setSavingReadingId] = useState<string | null>(null);
+  const [generatingInvoiceId, setGeneratingInvoiceId] = useState<string | null>(
+    null,
+  );
 
   const loadReadingHistory = useCallback(
     async (page = 1, filters = historyFilters) => {
@@ -439,6 +455,35 @@ export default function MeterReadingsPage() {
       );
     } finally {
       setSavingReadingId(null);
+    }
+  };
+
+  const generateInvoiceForReading = async (reading: ReadingHistoryRow) => {
+    setGeneratingInvoiceId(reading.id);
+    try {
+      const response = await fetch("/api/cashier/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ readingId: reading.id }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível gerar a factura.");
+      }
+      if (typeof data.invoice?.invoiceNumber !== "string") {
+        throw new Error("A resposta do servidor não confirmou a factura.");
+      }
+
+      toast.success(`Factura ${data.invoice.invoiceNumber} emitida.`);
+      await loadReadingHistory(historyPagination.page, historyFilters);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível gerar a factura.",
+      );
+    } finally {
+      setGeneratingInvoiceId(null);
     }
   };
 
@@ -711,7 +756,8 @@ export default function MeterReadingsPage() {
           <CardDescription>
             Pesquise por cliente, contacto, contrato ou contador. Edite a
             leitura directamente na grelha. Leituras com factura emitida ficam
-            bloqueadas; as primeiras leituras são apenas valores-base.
+            bloqueadas; as primeiras leituras usam zero como base e podem ser
+            facturadas normalmente.
           </CardDescription>
           <form
             onSubmit={handleHistorySearch}
@@ -796,9 +842,7 @@ export default function MeterReadingsPage() {
                       editingReadingValue.trim().replace(",", "."),
                     );
                     const displayedConsumption =
-                      row.isInitialReading
-                        ? null
-                        : isEditing && Number.isFinite(draftValue)
+                      isEditing && Number.isFinite(draftValue)
                         ? draftValue - Number(row.previousReading)
                         : Number(row.consumption);
 
@@ -818,15 +862,13 @@ export default function MeterReadingsPage() {
                         <TableCell>{row.contract.contractNumber}</TableCell>
                         <TableCell>{row.meter.meterNumber}</TableCell>
                         <TableCell>
-                          {row.isInitialReading
-                            ? "— (primeira leitura)"
-                            : Number(row.previousReading).toLocaleString("pt-MZ")}
+                          {Number(row.previousReading).toLocaleString("pt-MZ")}
                         </TableCell>
                         <TableCell className="min-w-36">
                           {isEditing ? (
                             <Input
                               type="number"
-                              min={row.isInitialReading ? 0 : row.previousReading}
+                              min={row.previousReading}
                               step="0.001"
                               value={editingReadingValue}
                               onChange={(event) =>
@@ -884,6 +926,19 @@ export default function MeterReadingsPage() {
                                   })}{" "}
                                   MT
                                 </span>
+                                {invoice.reconciledEstimates.length > 0 ||
+                                Number(invoice.consumptionCreditApplied) > 0 ||
+                                Number(invoice.consumptionCreditRemaining) > 0 ? (
+                                  <div className="mt-1 text-xs text-neutral-medium">
+                                    Medido: {Number(invoice.consumption).toLocaleString("pt-MZ")} m³ ·{" "}
+                                    Estimativas abatidas:{" "}
+                                    {Number(invoice.estimatedConsumptionApplied).toLocaleString("pt-MZ")} m³ ·{" "}
+                                    Facturado:{" "}
+                                    {Number(invoice.billedConsumption).toLocaleString("pt-MZ")} m³ ·{" "}
+                                    Crédito restante:{" "}
+                                    {Number(invoice.consumptionCreditRemaining).toLocaleString("pt-MZ")} m³
+                                  </div>
+                                ) : null}
                               </div>
                             ))
                           )}
@@ -912,28 +967,67 @@ export default function MeterReadingsPage() {
                         </TableCell>
                         <TableCell>{row.recordedBy.name}</TableCell>
                         <TableCell className="whitespace-nowrap">
-                          {session.user.role === "ADMIN" &&
-                            (isEditing ? (
-                              <div className="flex gap-1">
-                                <Button
-                                  size="sm"
-                                  onClick={() => void saveReadingCorrection(row)}
-                                  disabled={isSaving}
-                                  aria-label="Guardar correcção"
-                                >
-                                  <Save className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={cancelEditingReading}
-                                  disabled={isSaving}
-                                  aria-label="Cancelar correcção"
-                                >
-                                  <X className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {session.user.role === "ADMIN" &&
+                              (isEditing ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => void saveReadingCorrection(row)}
+                                    disabled={isSaving}
+                                    aria-label="Guardar correcção"
+                                  >
+                                    <Save className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={cancelEditingReading}
+                                    disabled={isSaving}
+                                    aria-label="Cancelar correcção"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              ) : (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span
+                                      tabIndex={hasInvoice ? 0 : -1}
+                                      className={
+                                        hasInvoice
+                                          ? "inline-flex cursor-not-allowed"
+                                          : "inline-flex"
+                                      }
+                                    >
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => startEditingReading(row)}
+                                        disabled={
+                                          Boolean(savingReadingId) ||
+                                          Boolean(generatingInvoiceId) ||
+                                          hasInvoice
+                                        }
+                                        className={
+                                          hasInvoice ? "cursor-not-allowed" : ""
+                                        }
+                                      >
+                                        <Pencil className="mr-1 h-4 w-4" />
+                                        Editar
+                                      </Button>
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent>
+                                    {hasInvoice
+                                      ? row.invoices.length > 0
+                                        ? "Esta leitura já foi facturada e não pode ser corrigida."
+                                        : "Existe uma factura emitida para este contador; não é possível associá-la com segurança a esta leitura."
+                                      : "Editar leitura"}
+                                  </TooltipContent>
+                                </Tooltip>
+                              ))}
+                            {!isEditing && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <span
@@ -946,27 +1040,37 @@ export default function MeterReadingsPage() {
                                   >
                                     <Button
                                       size="sm"
-                                      variant="outline"
-                                      onClick={() => startEditingReading(row)}
-                                      disabled={Boolean(savingReadingId) || hasInvoice}
+                                      onClick={() =>
+                                        void generateInvoiceForReading(row)
+                                      }
+                                      disabled={
+                                        hasInvoice ||
+                                        Boolean(generatingInvoiceId) ||
+                                        Boolean(savingReadingId) ||
+                                        Boolean(editingReadingId) ||
+                                        isLoadingHistory
+                                      }
                                       className={
                                         hasInvoice ? "cursor-not-allowed" : ""
                                       }
                                     >
-                                      <Pencil className="mr-1 h-4 w-4" />
-                                      Editar
+                                      <Receipt className="mr-1 h-4 w-4" />
+                                      {generatingInvoiceId === row.id
+                                        ? "A facturar..."
+                                        : "Facturar"}
                                     </Button>
                                   </span>
                                 </TooltipTrigger>
                                 <TooltipContent>
                                   {hasInvoice
                                     ? row.invoices.length > 0
-                                      ? "Esta leitura já foi facturada e não pode ser corrigida."
-                                      : "Existe uma factura emitida para este contador; não é possível associá-la com segurança a esta leitura."
-                                    : "Editar leitura"}
+                                      ? "Esta leitura já tem uma factura emitida."
+                                      : "Existe uma factura emitida para este contador; confirme o histórico antes de facturar."
+                                    : "Emitir factura para esta leitura"}
                                 </TooltipContent>
                               </Tooltip>
-                            ))}
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );

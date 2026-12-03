@@ -59,6 +59,16 @@ export async function GET(request: Request) {
           meter: true,
           issuedBy: { select: { name: true } },
           payments: { select: { amount: true } },
+          reconciledEstimates: {
+            include: {
+              estimatedInvoice: {
+                select: {
+                  invoiceNumber: true,
+                  estimatedForPeriod: true,
+                },
+              },
+            },
+          },
         },
         orderBy: { issuanceDate: "desc" },
         skip,

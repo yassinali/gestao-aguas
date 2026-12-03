@@ -63,6 +63,21 @@ export async function GET(request: Request) {
         },
         meterId: true,
         consumption: true,
+        billedConsumption: true,
+        estimatedConsumptionApplied: true,
+        consumptionCreditApplied: true,
+        consumptionCreditRemaining: true,
+        reconciledEstimates: {
+          select: {
+            estimatedConsumption: true,
+            estimatedInvoice: {
+              select: {
+                invoiceNumber: true,
+                estimatedForPeriod: true,
+              },
+            },
+          },
+        },
         previousReading: true,
         currentReading: true,
         baseCharge: true,
@@ -140,6 +155,12 @@ export async function GET(request: Request) {
     ]);
 
     const consumption = Number(invoice.consumption);
+    const billedConsumption = Number(invoice.billedConsumption);
+    const reconciledEstimateTotal = invoice.reconciledEstimates.reduce(
+      (sum, reconciliation) =>
+        sum + Number(reconciliation.estimatedConsumption),
+      0,
+    );
     const previousReading = Number(invoice.previousReading);
     const currentReading = Number(invoice.currentReading);
     const baseCharge = Number(invoice.baseCharge);
@@ -156,8 +177,7 @@ export async function GET(request: Request) {
       );
     }
     const waterAmount = Math.max(0, totalAmount - baseCharge);
-    const billedUnits =
-      unitPrice > 0 ? waterAmount / unitPrice : consumption;
+    const billedUnits = billedConsumption;
     const formatter = new Intl.NumberFormat("pt-MZ", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -185,6 +205,36 @@ export async function GET(request: Request) {
       : `${formatDate(previousMeterReading?.readingDate ?? invoice.issuanceDate)} / ${formatDate(
           currentMeterReading?.readingDate ?? invoice.issuanceDate,
         )}`;
+    const reconciliationMarkup =
+      !invoice.isEstimated &&
+      (reconciledEstimateTotal > 0 ||
+        Number(invoice.consumptionCreditApplied) > 0 ||
+        Number(invoice.consumptionCreditRemaining) > 0)
+        ? `
+          <section class="reconciliation-panel">
+            <h2 class="section-title">ACERTO DE ESTIMATIVAS</h2>
+            <div>Consumo real medido: <b>${escapeHtml(formatQuantity(consumption))} m³</b></div>
+            <div>Consumo estimado já facturado: <b>${escapeHtml(formatQuantity(reconciledEstimateTotal))} m³</b></div>
+            <div>Estimativa descontada nesta factura: <b>${escapeHtml(formatQuantity(Number(invoice.estimatedConsumptionApplied)))} m³</b></div>
+            <div>Crédito anterior aplicado: <b>${escapeHtml(formatQuantity(Number(invoice.consumptionCreditApplied)))} m³</b></div>
+            <div>Consumo cobrado nesta factura: <b>${escapeHtml(formatQuantity(billedConsumption))} m³</b></div>
+            <div>Crédito a transportar para a próxima leitura real: <b>${escapeHtml(formatQuantity(Number(invoice.consumptionCreditRemaining)))} m³</b></div>
+            ${
+              invoice.reconciledEstimates.length
+                ? `<ul>${invoice.reconciledEstimates
+                    .map(
+                      ({ estimatedInvoice, estimatedConsumption }) =>
+                        `<li>Factura estimada ${escapeHtml(estimatedInvoice.invoiceNumber)}${
+                          estimatedInvoice.estimatedForPeriod
+                            ? ` (${escapeHtml(formatDate(estimatedInvoice.estimatedForPeriod))})`
+                            : ""
+                        }: ${escapeHtml(formatQuantity(Number(estimatedConsumption)))} m³</li>`,
+                    )
+                    .join("")}</ul>`
+                : ""
+            }
+          </section>`
+        : "";
     const companyAddress = [
       invoice.company.address,
       invoice.company.city,
@@ -319,6 +369,9 @@ export async function GET(request: Request) {
           .reading-card { min-height: 13mm; padding: 1.5mm; background: #e8e8e8; text-align: center; }
           .reading-card span { display: block; font-size: 6px; font-weight: 700; }
           .reading-card strong { display: block; margin-top: 1mm; font-size: 8px; }
+          .reconciliation-panel { border: 1px solid #333; border-radius: 3mm; padding: 2mm; font-size: 6.5px; line-height: 1.45; }
+          .reconciliation-panel .section-title { margin-bottom: 1mm; }
+          .reconciliation-panel ul { margin: 1mm 0 0; padding-left: 4mm; }
           .items-wrap { border: 1px solid #333; border-radius: 3mm; overflow: hidden; }
           .items-table { width: 100%; border-collapse: collapse; font-size: 7px; }
           .items-table th { background: #e4e4e4; padding: 2mm 1.5mm; font-size: 8px; text-align: left; }
@@ -464,11 +517,12 @@ export async function GET(request: Request) {
                 <strong>${invoice.isEstimated ? "—" : escapeHtml(formatQuantity(currentReading))}</strong>
               </div>
               <div class="reading-card">
-                <span>CONSUMO</span>
+                <span>${invoice.isEstimated ? "CONSUMO ESTIMADO" : "CONSUMO REAL MEDIDO"}</span>
                 <strong>${escapeHtml(formatQuantity(consumption))} m³</strong>
               </div>
             </div>
           </section>
+          ${reconciliationMarkup}
 
           <section class="items-wrap">
             <table class="items-table">
@@ -482,7 +536,7 @@ export async function GET(request: Request) {
               </thead>
               <tbody>
                 <tr>
-                  <td>Consumo de água</td>
+                  <td>Consumo cobrado nesta factura</td>
                   <td>${escapeHtml(formatQuantity(billedUnits))} m³</td>
                   <td>${escapeHtml(formatMoney(unitPrice))} MT</td>
                   <td>${escapeHtml(formatMoney(waterAmount))} MT</td>

@@ -167,12 +167,27 @@ export async function GET(request: Request) {
             previousReading: true,
             currentReading: true,
             consumption: true,
+            billedConsumption: true,
+            estimatedConsumptionApplied: true,
+            consumptionCreditApplied: true,
+            consumptionCreditRemaining: true,
             status: true,
             isEstimated: true,
             dueDate: true,
             issuanceDate: true,
             totalAmount: true,
             lateFeeAmount: true,
+            reconciledEstimates: {
+              select: {
+                estimatedConsumption: true,
+                estimatedInvoice: {
+                  select: {
+                    invoiceNumber: true,
+                    estimatedForPeriod: true,
+                  },
+                },
+              },
+            },
             payments: { select: { amount: true } },
           },
         })
@@ -181,7 +196,6 @@ export async function GET(request: Request) {
     const readingsWithInvoices = readings.map((reading) => ({
       ...reading,
       lockedByInvoice:
-        !reading.isInitialReading &&
         invoices.some(
           (invoice) =>
             invoice.meterId === reading.meterId &&
@@ -194,7 +208,6 @@ export async function GET(request: Request) {
       invoices: invoices
         .filter(
           (invoice) =>
-            !reading.isInitialReading &&
             invoice.meterId === reading.meterId &&
             invoice.issuanceDate >= reading.readingDate &&
             invoice.previousReading.equals(reading.previousReading) &&
@@ -207,6 +220,21 @@ export async function GET(request: Request) {
           status: invoice.status,
           isEstimated: invoice.isEstimated,
           dueDate: invoice.dueDate,
+          consumption: invoice.consumption.toString(),
+          billedConsumption: invoice.billedConsumption.toString(),
+          estimatedConsumptionApplied:
+            invoice.estimatedConsumptionApplied.toString(),
+          consumptionCreditApplied:
+            invoice.consumptionCreditApplied.toString(),
+          consumptionCreditRemaining:
+            invoice.consumptionCreditRemaining.toString(),
+          reconciledEstimates: invoice.reconciledEstimates.map(
+            (reconciliation) => ({
+              estimatedConsumption:
+                reconciliation.estimatedConsumption.toString(),
+              estimatedInvoice: reconciliation.estimatedInvoice,
+            }),
+          ),
           totalAmount: invoice.totalAmount.toString(),
           lateFeeAmount: invoice.lateFeeAmount.toString(),
           paidAmount: invoice.payments

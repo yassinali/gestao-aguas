@@ -31,6 +31,21 @@ export async function GET(request: Request) {
         invoiceNumber: true,
         currentReading: true,
         consumption: true,
+        billedConsumption: true,
+        estimatedConsumptionApplied: true,
+        consumptionCreditApplied: true,
+        consumptionCreditRemaining: true,
+        reconciledEstimates: {
+          select: {
+            estimatedConsumption: true,
+            estimatedInvoice: {
+              select: {
+                invoiceNumber: true,
+                estimatedForPeriod: true,
+              },
+            },
+          },
+        },
         baseCharge: true,
         totalAmount: true,
         lateFeeAmount: true,

@@ -19,6 +19,17 @@ interface Invoice {
   invoiceNumber: string
   currentReading: number
   consumption: number
+  billedConsumption: number
+  estimatedConsumptionApplied: number
+  consumptionCreditApplied: number
+  consumptionCreditRemaining: number
+  reconciledEstimates: {
+    estimatedConsumption: number | string
+    estimatedInvoice: {
+      invoiceNumber: string
+      estimatedForPeriod: string | null
+    }
+  }[]
   baseCharge: number
   totalAmount: number
   lateFeeAmount: number
@@ -129,7 +140,7 @@ export default function MyInvoicesPage() {
   }
 
   const getInvoiceCalculations = (invoice: Invoice) => {
-    const consumption = Number(invoice.consumption) || 0
+    const consumption = Number(invoice.billedConsumption) || 0
     const totalAmount = Number(invoice.totalAmount) || 0
     const lateFeeAmount = Number(invoice.lateFeeAmount) || 0
     const baseCharge = Number(invoice.baseCharge) || 0
@@ -242,7 +253,7 @@ export default function MyInvoicesPage() {
                     <TableHead>N.º da Fatura</TableHead>
                     <TableHead>Data de Emissão</TableHead>
                     <TableHead>Data de Vencimento</TableHead>
-                    <TableHead>Consumo (m³)</TableHead>
+                    <TableHead>Consumo facturado (m³)</TableHead>
                     <TableHead>Montante (MT)</TableHead>
                     <TableHead>Estado</TableHead>
                     <TableHead className="text-right">Ações</TableHead>
@@ -261,7 +272,16 @@ export default function MyInvoicesPage() {
                       </TableCell>
                       <TableCell>{new Date(invoice.issuanceDate).toLocaleDateString("pt-PT")}</TableCell>
                       <TableCell>{new Date(invoice.dueDate).toLocaleDateString("pt-PT")}</TableCell>
-                      <TableCell>{Number(invoice.consumption).toFixed(2)}</TableCell>
+                      <TableCell>
+                        <div>{Number(invoice.billedConsumption).toFixed(2)}</div>
+                        {invoice.reconciledEstimates.length > 0 ||
+                        Number(invoice.consumptionCreditApplied) > 0 ||
+                        Number(invoice.consumptionCreditRemaining) > 0 ? (
+                          <div className="text-xs text-neutral-medium">
+                            Medido: {Number(invoice.consumption).toFixed(2)} m³
+                          </div>
+                        ) : null}
+                      </TableCell>
                       <TableCell className="font-semibold">
                         {Number(invoice.totalAmount).toLocaleString("pt-PT", { minimumFractionDigits: 2 })}
                         {Number(invoice.lateFeeAmount) > 0 && (
@@ -355,10 +375,53 @@ export default function MyInvoicesPage() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-neutral-medium">
-                          Consumo ({Number(selectedInvoice.consumption).toFixed(2)} m³)
+                          Consumo facturado ({Number(selectedInvoice.billedConsumption).toFixed(2)} m³)
                         </span>
                         <span className="font-semibold">{consumptionCost.toFixed(2)} MT</span>
                       </div>
+                      {selectedInvoice.reconciledEstimates.length > 0 ||
+                      Number(selectedInvoice.consumptionCreditApplied) > 0 ||
+                      Number(selectedInvoice.consumptionCreditRemaining) > 0 ? (
+                        <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm">
+                          <p className="mb-2 font-semibold">Acerto de estimativas</p>
+                          <div className="space-y-1">
+                            <div>
+                              Consumo real medido: {Number(selectedInvoice.consumption).toFixed(2)} m³
+                            </div>
+                            <div>
+                              Estimativas anteriormente facturadas:{" "}
+                              {selectedInvoice.reconciledEstimates
+                                .reduce(
+                                  (sum, estimate) =>
+                                    sum + Number(estimate.estimatedConsumption),
+                                  0,
+                                )
+                                .toFixed(2)} m³
+                            </div>
+                            <div>
+                              Estimativas descontadas agora:{" "}
+                              {Number(selectedInvoice.estimatedConsumptionApplied).toFixed(2)} m³
+                            </div>
+                            <div>
+                              Crédito anterior aplicado:{" "}
+                              {Number(selectedInvoice.consumptionCreditApplied).toFixed(2)} m³
+                            </div>
+                            <div>
+                              Crédito para a próxima leitura real:{" "}
+                              {Number(selectedInvoice.consumptionCreditRemaining).toFixed(2)} m³
+                            </div>
+                            {selectedInvoice.reconciledEstimates.map((estimate) => (
+                              <div key={estimate.estimatedInvoice.invoiceNumber}>
+                                Factura estimada {estimate.estimatedInvoice.invoiceNumber}
+                                {estimate.estimatedInvoice.estimatedForPeriod
+                                  ? ` (${new Date(estimate.estimatedInvoice.estimatedForPeriod).toLocaleDateString("pt-PT")})`
+                                  : ""}
+                                : {Number(estimate.estimatedConsumption).toFixed(2)} m³
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
                       {Number(selectedInvoice.lateFeeAmount) > 0 && (
                         <div className="flex justify-between text-destructive">
                           <span>Multa por atraso</span>

@@ -43,6 +43,14 @@ interface Invoice {
   invoiceNumber: string;
   contract: { client:{name: string} };
   consumption: number;
+  billedConsumption: number;
+  estimatedConsumptionApplied: number;
+  consumptionCreditApplied: number;
+  consumptionCreditRemaining: number;
+  reconciledEstimates: {
+    estimatedConsumption: number | string;
+    estimatedInvoice: { invoiceNumber: string };
+  }[];
   totalAmount: number;
   lateFeeAmount: number;
   isEstimated: boolean;
@@ -71,6 +79,7 @@ interface AutomaticInvoicePreview {
   monthLabel: string;
   readingsAvailable: number;
   readingsToInvoice: number;
+  initialReadingsAvailable: number;
   metersWithoutReadings: number;
   alreadyInvoiced: number;
 }
@@ -352,7 +361,20 @@ export default function InvoicesHistoryPage() {
                           </div>
                         </TableCell>
                         <TableCell>{invoice.contract.client.name}</TableCell>
-                        <TableCell>{invoice.consumption}</TableCell>
+                        <TableCell>
+                          <div>{Number(invoice.billedConsumption).toLocaleString("pt-MZ")} m³ facturados</div>
+                          {invoice.reconciledEstimates.length > 0 ||
+                          Number(invoice.consumptionCreditApplied) > 0 ||
+                          Number(invoice.consumptionCreditRemaining) > 0 ? (
+                            <div className="text-xs text-neutral-medium">
+                              Medido: {Number(invoice.consumption).toLocaleString("pt-MZ")} m³ ·{" "}
+                              Estimativas abatidas:{" "}
+                              {Number(invoice.estimatedConsumptionApplied).toLocaleString("pt-MZ")} m³ ·{" "}
+                              Crédito restante:{" "}
+                              {Number(invoice.consumptionCreditRemaining).toLocaleString("pt-MZ")} m³
+                            </div>
+                          ) : null}
+                        </TableCell>
                         <TableCell className="font-semibold">
                           {Number(invoice.totalAmount).toFixed(2)} MT
                           {Number(invoice.lateFeeAmount) > 0 && (
@@ -389,7 +411,7 @@ export default function InvoicesHistoryPage() {
                             isPaid={invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0}
                             invoiceId={invoice.id}
                             invoiceNumber={invoice.invoiceNumber}
-                            consumption={invoice.consumption}
+                            consumption={invoice.billedConsumption}
                           />
                         </TableCell>
                       </TableRow>
@@ -457,6 +479,10 @@ export default function InvoicesHistoryPage() {
               <p>
                 Leituras prontas para facturar:{" "}
                 <strong>{invoicePreview.readingsToInvoice}</strong>
+              </p>
+              <p>
+                Primeiras leituras incluídas:{" "}
+                <strong>{invoicePreview.initialReadingsAvailable}</strong>
               </p>
               <p>
                 Contadores sem leitura:{" "}

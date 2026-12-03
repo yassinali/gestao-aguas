@@ -215,7 +215,7 @@ function parseWorksheet(worksheet: ExcelJS.Worksheet, zone: Zone): ImportRow[] {
     if (!record.meterNumber) validationError ??= "Falta o código/número do contador.";
     if (!record.clientName) validationError ??= "Falta o nome do cliente.";
 
-    const previousReading = record.isInitialReading ? "" : record.previousReading;
+    const previousReading = record.isInitialReading ? "0" : record.previousReading;
     const currentValue = parseDecimal(record.currentReading);
     const previousValue = parseDecimal(previousReading);
     let readingMode: ReadingMode = record.isInitialReading
@@ -699,9 +699,7 @@ export async function POST(request: Request) {
                 contractId: clientRecord.contractId,
                 reading: currentValue,
                 previousReading: previousValue,
-                consumption: initialReading
-                  ? new Prisma.Decimal(0)
-                  : currentValue.minus(previousValue),
+                consumption: currentValue.minus(previousValue),
                 readingDate: range.lastMoment,
                 recordedById: session.user.id,
                 notes,
