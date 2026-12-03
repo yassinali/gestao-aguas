@@ -36,17 +36,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, AlertCircle } from "lucide-react";
+import { AlertCircle, Check, ChevronsUpDown, Plus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 interface Invoice {
   id: string;
   invoiceNumber: string;
   clientName: string;
   totalAmount: number;
+  lateFeeAmount: number;
   amountPaid: number;
   remainingAmount: number;
   status: string;
@@ -72,15 +83,17 @@ const PAYMENT_METHODS = [
   { value: "BANK_TRANSFER", label: "Transferência Bancária" },
   { value: "EMOLA", label: "E-Mola" },
   { value: "MPESA", label: "M-Pesa" },
-];
+] as const;
 
 export default function PaymentsPage() {
   const { data: session } = useSessionData();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isInvoicePickerOpen, setIsInvoicePickerOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<string>("");
   const [selectedInvoiceData, setSelectedInvoiceData] =
     useState<Invoice | null>(null);
@@ -101,19 +114,35 @@ export default function PaymentsPage() {
           fetch("/api/cashier/pending-invoices"),
           fetch("/api/cashier/payments"),
         ]);
-
-        if (invoicesRes.ok) {
-          const data = await invoicesRes.json();
-          setInvoices(Array.isArray(data.invoices) ? data.invoices : []);
+        const [invoicesData, paymentsData] = await Promise.all([
+          invoicesRes.json(),
+          paymentsRes.json(),
+        ]);
+        if (!invoicesRes.ok) {
+          throw new Error(invoicesData.error || "Falha ao carregar facturas.");
         }
-
-        if (paymentsRes.ok) {
-          const data = await paymentsRes.json();
-          setPayments(data.payments || []);
+        if (!paymentsRes.ok) {
+          throw new Error(paymentsData.error || "Falha ao carregar pagamentos.");
         }
+        const availableMethods = PAYMENT_METHODS.filter((method) =>
+          invoicesData.paymentMethods?.includes(method.value),
+        ).map((method) => method.value);
+        setInvoices(Array.isArray(invoicesData.invoices) ? invoicesData.invoices : []);
+        setEnabledPaymentMethods(availableMethods);
+        setFormData((current) => ({
+          ...current,
+          paymentMethod: availableMethods.some(
+            (method) => method === current.paymentMethod,
+          )
+            ? current.paymentMethod
+            : availableMethods[0] ?? "",
+        }));
+        setPayments(paymentsData.payments || []);
       } catch (error) {
         console.error("Error fetching data:", error);
-        toast("Falha ao carregar dados");
+        toast.error(
+          error instanceof Error ? error.message : "Falha ao carregar dados",
+        );
       } finally {
         setIsLoading(false);
       }
@@ -124,17 +153,22 @@ export default function PaymentsPage() {
 
   const handleInvoiceSelect = (invoiceId: string) => {
     setSelectedInvoice(invoiceId);
+    setIsInvoicePickerOpen(false);
     const invoice = invoices.find((i) => i.id === invoiceId) || null;
     setSelectedInvoiceData(invoice);
-    setFormData({
-      ...formData,
+    setFormData((current) => ({
+      ...current,
       amount: invoice ? invoice.remainingAmount : 0,
-    });
+    }));
   };
 
   const handleRecordPayment = async () => {
     if (!selectedInvoice || formData.amount <= 0) {
       toast("Selecione uma fatura e introduza o valor");
+      return;
+    }
+    if (!enabledPaymentMethods.includes(formData.paymentMethod)) {
+      toast.error("Seleccione um método de pagamento activo nas configurações.");
       return;
     }
 
@@ -167,7 +201,7 @@ export default function PaymentsPage() {
 
       setFormData({
         amount: 0,
-        paymentMethod: "CASH",
+        paymentMethod: enabledPaymentMethods[0] ?? "",
         paymentReference: "",
         notes: "",
       });
@@ -219,12 +253,12 @@ export default function PaymentsPage() {
               <TooltipTrigger asChild>
                 <span
                   tabIndex={0}
-                  className={invoices.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}
+                  className={invoices.length === 0 || enabledPaymentMethods.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}
                 >
                   <DialogTrigger asChild>
                     <Button
-                      className={`gap-2 ${invoices.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}`}
-                      disabled={invoices.length === 0}
+                      className={`gap-2 ${invoices.length === 0 || enabledPaymentMethods.length === 0 ? "cursor-not-allowed" : "cursor-pointer"}`}
+                      disabled={isLoading || invoices.length === 0 || enabledPaymentMethods.length === 0}
                     >
                       <Plus className="w-4 h-4" />
                       Registar Pagamento
@@ -235,12 +269,17 @@ export default function PaymentsPage() {
               <TooltipContent>
                 {invoices.length === 0
                   ? "Não existem facturas pendentes para pagar."
-                  : "Registar pagamento"}
+                  : enabledPaymentMethods.length === 0
+                    ? "Active pelo menos um método de pagamento nas configurações."
+                    : "Registar pagamento"}
               </TooltipContent>
             </Tooltip>
           </DialogTrigger>
 
-          <DialogContent className="max-w-md">
+          <DialogContent
+            className="max-w-md"
+            onCloseAutoFocus={() => setIsInvoicePickerOpen(false)}
+          >
             <DialogHeader>
               <DialogTitle>Registar Pagamento</DialogTitle>
               <DialogDescription>
@@ -251,31 +290,67 @@ export default function PaymentsPage() {
               {/* Selecionar fatura */}
               <div>
                 <Label htmlFor="invoice">Selecionar Fatura</Label>
-                <Select
-                  value={selectedInvoice}
-                  onValueChange={handleInvoiceSelect}
+                <Popover
+                  open={isInvoicePickerOpen}
+                  onOpenChange={setIsInvoicePickerOpen}
                 >
-                  <SelectTrigger id="invoice">
-                    <SelectValue placeholder="Escolha uma fatura..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {invoices.length > 0 ? (
-                      invoices.map((inv) => (
-                        <SelectItem key={inv.id} value={inv.id}>
-                          {inv.invoiceNumber} - {inv.clientName} (Saldo:{" "}
-                          {inv.remainingAmount.toLocaleString("pt-MZ", {
-                            minimumFractionDigits: 2,
-                          })}{" "}
-                          MT)
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <SelectItem value="" disabled>
-                        Nenhuma fatura disponível
-                      </SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="invoice"
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={isInvoicePickerOpen}
+                      className="w-full justify-between font-normal"
+                    >
+                      <span className="truncate">
+                        {selectedInvoiceData
+                          ? `${selectedInvoiceData.invoiceNumber} - ${selectedInvoiceData.clientName}`
+                          : "Escolha uma factura..."}
+                      </span>
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-[var(--radix-popover-trigger-width)] p-0"
+                  >
+                    <Command>
+                      <CommandInput placeholder="Pesquisar factura ou cliente..." />
+                      <CommandList>
+                        <CommandEmpty>Nenhuma factura encontrada.</CommandEmpty>
+                        <CommandGroup>
+                          {invoices.map((invoice) => (
+                            <CommandItem
+                              key={invoice.id}
+                              value={`${invoice.invoiceNumber} ${invoice.clientName}`}
+                              onSelect={() => handleInvoiceSelect(invoice.id)}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-2 h-4 w-4",
+                                  selectedInvoice === invoice.id
+                                    ? "opacity-100"
+                                    : "opacity-0",
+                                )}
+                              />
+                              <span className="flex-1 truncate">
+                                {invoice.invoiceNumber} - {invoice.clientName}
+                              </span>
+                              <span className="ml-2 shrink-0 text-xs text-neutral-medium">
+                                {invoice.remainingAmount.toLocaleString("pt-MZ", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}{" "}
+                                MT
+                              </span>
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
               </div>
 
               {/* Saldo da fatura */}
@@ -310,6 +385,26 @@ export default function PaymentsPage() {
                   </div>
                 </div>
               )}
+              {selectedInvoiceData && selectedInvoiceData.amountPaid > 0 && (
+                <Alert>
+                  <AlertDescription>
+                    Esta factura já tem pagamentos registados. Não será aplicada
+                    multa enquanto houver pagamentos associados.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {selectedInvoiceData && selectedInvoiceData.lateFeeAmount > 0 && (
+                <Alert>
+                  <AlertDescription>
+                    A multa pendente de{" "}
+                    {selectedInvoiceData.lateFeeAmount.toLocaleString("pt-MZ", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{" "}
+                    MT será removida ao registar este pagamento.
+                  </AlertDescription>
+                </Alert>
+              )}
 
               {/* Valor a pagar */}
               <div>
@@ -331,28 +426,54 @@ export default function PaymentsPage() {
                   Pode registar um pagamento parcial. A factura só será marcada
                   como paga quando o saldo chegar a zero.
                 </p>
+                {selectedInvoiceData &&
+                  formData.amount > 0 &&
+                  formData.amount < selectedInvoiceData.remainingAmount && (
+                    <p className="mt-1 text-sm font-medium text-amber-700">
+                      Pagamento parcial: ficará um saldo de{" "}
+                      {(selectedInvoiceData.remainingAmount - formData.amount).toLocaleString(
+                        "pt-MZ",
+                        { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+                      )}{" "}
+                      MT. O registo ficará no histórico do cliente e não será
+                      aplicada multa.
+                    </p>
+                  )}
               </div>
 
               {/* Método de pagamento */}
               <div>
                 <Label htmlFor="method">Método de Pagamento</Label>
-                <Select
-                  value={formData.paymentMethod}
-                  onValueChange={(value) =>
-                    setFormData({ ...formData, paymentMethod: value })
-                  }
-                >
-                  <SelectTrigger id="method" disabled={!selectedInvoice}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAYMENT_METHODS.map((method) => (
-                      <SelectItem key={method.value} value={method.value}>
-                        {method.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {enabledPaymentMethods.length > 0 ? (
+                  <Select
+                    value={formData.paymentMethod}
+                    onValueChange={(value) =>
+                      setFormData({ ...formData, paymentMethod: value })
+                    }
+                  >
+                    <SelectTrigger
+                      id="method"
+                      disabled={!selectedInvoice}
+                    >
+                      <SelectValue placeholder="Seleccione o método" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAYMENT_METHODS.filter((method) =>
+                        enabledPaymentMethods.includes(method.value),
+                      ).map((method) => (
+                        <SelectItem key={method.value} value={method.value}>
+                          {method.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Alert>
+                    <AlertDescription>
+                      Nenhum método de pagamento está activo nas configurações.
+                    </AlertDescription>
+                  </Alert>
+                )}
               </div>
 
               {/* Referência e notas */}
@@ -389,7 +510,10 @@ export default function PaymentsPage() {
                 onClick={handleRecordPayment}
                 className="w-full cursor-pointer"
                 disabled={
-                  !selectedInvoice || formData.amount <= 0 || isRecording
+                  !selectedInvoice ||
+                  formData.amount <= 0 ||
+                  !enabledPaymentMethods.includes(formData.paymentMethod) ||
+                  isRecording
                 }
               >
                 {isRecording ? "A registar..." : "Registar Pagamento"}

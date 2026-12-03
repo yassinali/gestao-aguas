@@ -22,12 +22,7 @@ export async function applyLateFeeIfDue(
     },
   })
 
-  if (
-    !invoice ||
-    invoice.dueDate >= now ||
-    invoice.status === "PAID" ||
-    invoice.status === "CANCELED"
-  ) {
+  if (!invoice || invoice.status === "PAID" || invoice.status === "CANCELED") {
     return invoice
   }
 
@@ -35,6 +30,27 @@ export async function applyLateFeeIfDue(
     (total, payment) => total.plus(payment.amount),
     new Prisma.Decimal(0),
   )
+  if (paidAmount.gt(0)) {
+    const data: Prisma.InvoiceUpdateInput = {}
+    if (invoice.lateFeeAmount.gt(0) || invoice.lateFeeAppliedAt) {
+      data.lateFeeAmount = new Prisma.Decimal(0)
+      data.lateFeeAppliedAt = null
+    }
+    if (paidAmount.gte(invoice.totalAmount)) {
+      data.status = "PAID"
+    } else if (invoice.dueDate < now && invoice.status === "PENDING") {
+      data.status = "OVERDUE"
+    }
+    if (Object.keys(data).length === 0) return invoice
+
+    return transaction.invoice.update({
+      where: { id: invoice.id },
+      data,
+    })
+  }
+
+  if (invoice.dueDate >= now) return invoice
+
   const remainingAmount = invoiceTotalWithLateFee(invoice).minus(paidAmount)
 
   if (remainingAmount.lte(0)) {

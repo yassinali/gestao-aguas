@@ -96,6 +96,7 @@ interface ClientInvoice {
 
 interface ClientPayment {
   id: string;
+  invoiceId: string;
   amount: number | string;
   paymentMethod: string;
   paymentReference: string | null;
@@ -150,6 +151,11 @@ const formatMoney = (value: number | string) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} MT`;
+
+const invoiceLateFee = (invoice: ClientInvoice) =>
+  invoice.payments.length > 0 && invoice.status !== "PAID"
+    ? 0
+    : Number(invoice.lateFeeAmount);
 
 const formatDate = (value: string | null) =>
   value
@@ -314,7 +320,7 @@ export default function ClientDetailsPage() {
       sum +
       Math.max(
         0,
-        Number(invoice.totalAmount) + Number(invoice.lateFeeAmount) - paid,
+        Number(invoice.totalAmount) + invoiceLateFee(invoice) - paid,
       )
     );
   }, 0);
@@ -842,7 +848,8 @@ export default function ClientDetailsPage() {
                 </TableHeader>
                 <TableBody>
                   {invoices.map((invoice) => {
-                    const total = Number(invoice.totalAmount) + Number(invoice.lateFeeAmount);
+                    const lateFee = invoiceLateFee(invoice);
+                    const total = Number(invoice.totalAmount) + lateFee;
                     const paid = invoice.payments.reduce(
                       (sum, payment) => sum + Number(payment.amount),
                       0,
@@ -931,8 +938,8 @@ export default function ClientDetailsPage() {
                           new Date(invoice.dueDate) < new Date()
                             ? "Atrasada"
                             : invoiceStatusLabels[invoice.status] ?? invoice.status}
-                          {invoice.lateFeeAmount && Number(invoice.lateFeeAmount) > 0
-                            ? ` · Multa ${formatMoney(invoice.lateFeeAmount)}`
+                          {lateFee > 0
+                            ? ` · Multa ${formatMoney(lateFee)}`
                             : ""}
                         </TableCell>
                       </TableRow>
@@ -970,6 +977,7 @@ export default function ClientDetailsPage() {
                     <TableHead>Recibo</TableHead>
                     <TableHead>Factura</TableHead>
                     <TableHead>Valor</TableHead>
+                    <TableHead>Situação da factura</TableHead>
                     <TableHead>Método</TableHead>
                     <TableHead>Referência</TableHead>
                     <TableHead>Recebido por</TableHead>
@@ -977,21 +985,49 @@ export default function ClientDetailsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {payments.map((payment) => (
-                    <TableRow key={payment.id}>
-                      <TableCell>{formatDate(payment.paymentDate)}</TableCell>
-                      <TableCell className="font-medium">{payment.receiptNumber}</TableCell>
-                      <TableCell>{payment.invoice.invoiceNumber}</TableCell>
-                      <TableCell>{formatMoney(payment.amount)}</TableCell>
-                      <TableCell>
-                        {paymentMethodLabels[payment.paymentMethod] ??
-                          payment.paymentMethod}
-                      </TableCell>
-                      <TableCell>{payment.paymentReference || "-"}</TableCell>
-                      <TableCell>{payment.recordedBy.name}</TableCell>
-                      <TableCell>{payment.notes || "-"}</TableCell>
-                    </TableRow>
-                  ))}
+                  {payments.map((payment) => {
+                    const invoice = invoices.find(
+                      (candidate) => candidate.id === payment.invoiceId,
+                    );
+                    const invoiceTotal = invoice
+                      ? Number(invoice.totalAmount) + invoiceLateFee(invoice)
+                      : 0;
+                    const invoicePaid = invoice
+                      ? invoice.payments.reduce(
+                          (sum, invoicePayment) =>
+                            sum + Number(invoicePayment.amount),
+                          0,
+                        )
+                      : 0;
+                    const invoiceBalance = Math.max(0, invoiceTotal - invoicePaid);
+
+                    return (
+                      <TableRow key={payment.id}>
+                        <TableCell>{formatDate(payment.paymentDate)}</TableCell>
+                        <TableCell className="font-medium">{payment.receiptNumber}</TableCell>
+                        <TableCell>{payment.invoice.invoiceNumber}</TableCell>
+                        <TableCell>{formatMoney(payment.amount)}</TableCell>
+                        <TableCell>
+                          {invoice?.status === "CANCELED" ? (
+                            <Badge variant="destructive">Cancelada</Badge>
+                          ) : invoiceBalance > 0 ? (
+                            <Badge variant="outline">
+                              Parcial · saldo {formatMoney(invoiceBalance)}
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary">Liquidada</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {paymentMethodLabels[payment.paymentMethod] ??
+                            payment.paymentMethod}
+                        </TableCell>
+                        <TableCell>{payment.paymentReference || "-"}</TableCell>
+                        <TableCell>{payment.recordedBy.name}</TableCell>
+                        <TableCell>{payment.notes || "-"}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
