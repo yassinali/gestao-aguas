@@ -235,14 +235,14 @@ export function InvoicePDFButton({
             <div class="amount"><span>Multa:</span><span>${escapeHtml(formatAmount(fine))}</span></div>
             <hr>
             <div class="amount total"><strong>TOTAL PAGO</strong><strong>${escapeHtml(formatAmount(amount))}</strong></div>
-            <p class="amount-words"><strong>Por extenso:</strong> ${escapeHtml(amountWords)}</p>
+            <p class="amount-words"><strong></strong> ${escapeHtml(amountWords)}</p>
             <hr>
             <footer>
               <p>Pagamento registado com sucesso</p>
               <p>Obrigado pela preferência!</p>
               <p class="company-info">${companyInfo}</p>
               <p class="printed-meta"><strong>Impresso por:</strong> ${escapeHtml(printedBy)}</p>
-              <p class="printed-meta"><strong>Impresso em:</strong> ${escapeHtml(printedAt)}</p>
+              <p class="printed-meta"><strong></strong> ${escapeHtml(printedAt)}</p>
             </footer>
           </article>
         `;
