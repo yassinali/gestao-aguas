@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
+import { normalizeBankAccounts, normalizePaymentNumbers } from "@/lib/company-payment-details";
 
 function escapeHtml(value: string | number | null | undefined) {
   return String(value ?? "—").replace(/[&<>"']/g, (character) => {
@@ -108,6 +109,7 @@ export async function GET(request: Request) {
             bankName: true,
             bankAccount: true,
             bankCode: true,
+            bankAccounts: true,
             acceptCash: true,
             acceptCard: true,
             acceptBankTransfer: true,
@@ -115,6 +117,8 @@ export async function GET(request: Request) {
             acceptMpesa: true,
             emolaNumber: true,
             mpesaNumber: true,
+            emolaNumbers: true,
+            mpesaNumbers: true,
           },
         },
       },
@@ -244,15 +248,34 @@ export async function GET(request: Request) {
     ]
       .filter(Boolean)
       .join(" · ");
+    const bankAccounts = normalizeBankAccounts(invoice.company.bankAccounts);
+    if (
+      bankAccounts.length === 0 &&
+      (invoice.company.bankName || invoice.company.bankAccount || invoice.company.bankCode)
+    ) {
+      bankAccounts.push({
+        bankName: invoice.company.bankName ?? "",
+        bankAccount: invoice.company.bankAccount ?? "",
+        bankCode: invoice.company.bankCode ?? "",
+      });
+    }
+    const emolaNumbers = normalizePaymentNumbers(
+      invoice.company.emolaNumbers,
+      invoice.company.emolaNumber,
+    );
+    const mpesaNumbers = normalizePaymentNumbers(
+      invoice.company.mpesaNumbers,
+      invoice.company.mpesaNumber,
+    );
     const paymentMethods = [
       invoice.company.acceptCash ? "Dinheiro" : null,
       invoice.company.acceptCard ? "Cartão" : null,
       invoice.company.acceptBankTransfer ? "Transferência bancária" : null,
       invoice.company.acceptEmola
-        ? `e-Mola${invoice.company.emolaNumber ? `: ${invoice.company.emolaNumber}` : ""}`
+        ? `e-Mola${emolaNumbers.length ? `: ${emolaNumbers.join(", ")}` : ""}`
         : null,
       invoice.company.acceptMpesa
-        ? `M-Pesa${invoice.company.mpesaNumber ? `: ${invoice.company.mpesaNumber}` : ""}`
+        ? `M-Pesa${mpesaNumbers.length ? `: ${mpesaNumbers.join(", ")}` : ""}`
         : null,
     ].filter((method): method is string => method !== null);
     const logoSource = getSafeImageSource(invoice.company.logo);
@@ -273,19 +296,17 @@ export async function GET(request: Request) {
           .map((method) => `<span>${escapeHtml(method)}</span>`)
           .join("")
       : "Consulte a empresa para conhecer os meios de pagamento disponíveis.";
-    const hasBankDetails = Boolean(
-      invoice.company.acceptBankTransfer &&
-        (invoice.company.bankName || invoice.company.bankAccount || invoice.company.bankCode),
-    );
+    const hasBankDetails = invoice.company.acceptBankTransfer && bankAccounts.length > 0;
     const bankDetails = hasBankDetails
       ? `
           <div class="bank-panel">
             <div class="panel-heading">DADOS PARA TRANSFERÊNCIA</div>
-            <div class="bank-row">
-              <span><b>Banco</b>${escapeHtml(invoice.company.bankName)}</span>
-              <span><b>Conta</b>${escapeHtml(invoice.company.bankAccount)}</span>
-              <span><b>Código</b>${escapeHtml(invoice.company.bankCode)}</span>
-            </div>
+            ${bankAccounts.map((account) => `
+              <div class="bank-row">
+                <span><b>Banco</b>${escapeHtml(account.bankName)}</span>
+                <span><b>Conta</b>${escapeHtml(account.bankAccount)}</span>
+                <span><b>Código</b>${escapeHtml(account.bankCode)}</span>
+              </div>`).join("")}
           </div>`
       : "";
 

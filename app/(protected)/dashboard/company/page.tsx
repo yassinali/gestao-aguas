@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle, CheckCircle2, Save } from "lucide-react";
+import { AlertCircle, CheckCircle2, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
 import {
@@ -23,6 +23,7 @@ import {
   isValidMozambiquePhone,
   isValidMozambiqueTaxId,
 } from "@/lib/mozambique-contact";
+import { normalizeBankAccounts, normalizePaymentNumbers, type BankAccountDetails } from "@/lib/company-payment-details";
 
 interface CompanySettings {
   id: string;
@@ -55,6 +56,9 @@ interface CompanySettings {
   bankName?: string;
   bankAccount?: string;
   bankCode?: string;
+  bankAccounts: BankAccountDetails[];
+  emolaNumbers: string[];
+  mpesaNumbers: string[];
   logo?: string | null;
 }
 
@@ -90,6 +94,15 @@ export default function CompanyPage() {
               ? null
               : Number(data.company.cutNoticeMinimumDebt),
           cutOrderDelayDays: data.company.cutOrderDelayDays ?? 30,
+          bankAccounts: normalizeBankAccounts(
+            data.company.bankAccounts?.length
+              ? data.company.bankAccounts
+              : data.company.bankName || data.company.bankAccount || data.company.bankCode
+                ? [{ bankName: data.company.bankName, bankAccount: data.company.bankAccount, bankCode: data.company.bankCode }]
+                : [],
+          ),
+          emolaNumbers: normalizePaymentNumbers(data.company.emolaNumbers, data.company.emolaNumber),
+          mpesaNumbers: normalizePaymentNumbers(data.company.mpesaNumbers, data.company.mpesaNumber),
         };
         setSettings(companySettings);
         setOriginalSettings(companySettings);
@@ -227,25 +240,30 @@ export default function CompanyPage() {
       return;
     }
 
-    const bankTransferSettingsChanged =
-      settings.acceptBankTransfer !== originalSettings?.acceptBankTransfer ||
-      settings.bankName !== originalSettings?.bankName ||
-      settings.bankAccount !== originalSettings?.bankAccount;
+    const bankAccounts = settings.bankAccounts
+      .map((account) => ({
+        bankName: account.bankName.trim(),
+        bankAccount: account.bankAccount.trim(),
+        bankCode: account.bankCode.trim(),
+      }))
+      .filter((account) => account.bankName || account.bankAccount || account.bankCode);
     if (
-      bankTransferSettingsChanged &&
       settings.acceptBankTransfer &&
-      (!settings.bankName || !settings.bankAccount)
+      (bankAccounts.length === 0 ||
+        bankAccounts.some((account) => !account.bankName || !account.bankAccount))
     ) {
       toast(
-        "Indique o nome do banco e número de conta para transferência bancária"
+        "Indique o nome do banco e número de conta para cada transferência bancária."
       );
       return;
     }
-    if (settings.acceptEmola && !settings.emolaNumber?.trim()) {
+    const emolaNumbers = settings.emolaNumbers.map((number) => number.trim()).filter(Boolean);
+    if (settings.acceptEmola && emolaNumbers.length === 0) {
       toast.error("Indique o número de telefone para pagamentos por e-Mola.");
       return;
     }
-    if (settings.acceptMpesa && !settings.mpesaNumber?.trim()) {
+    const mpesaNumbers = settings.mpesaNumbers.map((number) => number.trim()).filter(Boolean);
+    if (settings.acceptMpesa && mpesaNumbers.length === 0) {
       toast.error("Indique o número de telefone para pagamentos por M-Pesa.");
       return;
     }
@@ -274,11 +292,17 @@ export default function CompanyPage() {
     }
 
     setIsSaving(true);
+    const settingsToSave = {
+      ...settings,
+      bankAccounts,
+      emolaNumbers,
+      mpesaNumbers,
+    };
     try {
       const response = await fetch("/api/admin/company", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(settingsToSave),
       });
       const data = await response.json();
 
@@ -297,7 +321,8 @@ export default function CompanyPage() {
         setHasChanges(false);
         toast("NUIT e telefone corrigidos. Outras alterações requerem um plano activo.");
       } else {
-        setOriginalSettings(settings);
+        setSettings(settingsToSave);
+        setOriginalSettings(settingsToSave);
         setHasChanges(false);
         toast("Definições da empresa guardadas com sucesso");
       }
@@ -349,9 +374,9 @@ export default function CompanyPage() {
     settings.acceptCard && "Cartão",
     settings.acceptBankTransfer && "Transferência Bancária",
     settings.acceptEmola &&
-      `E-Mola${settings.emolaNumber ? ` (${settings.emolaNumber})` : ""}`,
+      `E-Mola${settings.emolaNumbers.length ? ` (${settings.emolaNumbers.join(", ")})` : ""}`,
     settings.acceptMpesa &&
-      `M-Pesa${settings.mpesaNumber ? ` (${settings.mpesaNumber})` : ""}`,
+      `M-Pesa${settings.mpesaNumbers.length ? ` (${settings.mpesaNumbers.join(", ")})` : ""}`,
   ].filter(Boolean);
 
   return (
@@ -1091,21 +1116,53 @@ export default function CompanyPage() {
                   </div>
                 </div>
                 {settings.acceptEmola && (
-                  <div className="pl-9">
-                    <Label htmlFor="emolaNumber">Número e-Mola *</Label>
-                    <Input
-                      id="emolaNumber"
-                      type="tel"
-                      inputMode="tel"
-                      value={settings.emolaNumber || ""}
-                      onChange={(event) =>
-                        handleSettingsChange({
+                  <div className="space-y-3 pl-9">
+                    <div className="flex items-center justify-between">
+                      <Label>Números e-Mola *</Label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSettingsChange({
                           ...settings,
-                          emolaNumber: event.target.value,
-                        })
-                      }
-                      placeholder="+258 84 123 4567"
-                    />
+                          emolaNumbers: [...settings.emolaNumbers, ""],
+                        })}
+                      >
+                        <Plus className="mr-1 h-4 w-4" /> Adicionar número
+                      </Button>
+                    </div>
+                    {settings.emolaNumbers.map((number, index) => (
+                      <div key={`emola-${index}`} className="flex gap-2">
+                        <Input
+                          id={`emolaNumber-${index}`}
+                          aria-label={`Número e-Mola ${index + 1}`}
+                          type="tel"
+                          inputMode="tel"
+                          value={number}
+                          onChange={(event) =>
+                            handleSettingsChange({
+                              ...settings,
+                              emolaNumbers: settings.emolaNumbers.map((item, itemIndex) =>
+                                itemIndex === index ? event.target.value : item,
+                              ),
+                            })
+                          }
+                          placeholder="+258 84 123 4567"
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label={`Remover número e-Mola ${index + 1}`}
+                          onClick={() => handleSettingsChange({
+                            ...settings,
+                            emolaNumbers: settings.emolaNumbers.filter((_, itemIndex) => itemIndex !== index),
+                          })}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
                   </div>
                 )}
                 <div className="flex items-center gap-3">
@@ -1132,21 +1189,53 @@ export default function CompanyPage() {
                   </div>
                 </div>
                 {settings.acceptMpesa && (
-                  <div className="pl-9">
-                    <Label htmlFor="mpesaNumber">Número M-Pesa *</Label>
-                    <Input
-                      id="mpesaNumber"
-                      type="tel"
-                      inputMode="tel"
-                      value={settings.mpesaNumber || ""}
-                      onChange={(event) =>
-                        handleSettingsChange({
+                  <div className="space-y-3 pl-9">
+                    <div className="flex items-center justify-between">
+                      <Label>Números M-Pesa *</Label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleSettingsChange({
                           ...settings,
-                          mpesaNumber: event.target.value,
-                        })
-                      }
-                      placeholder="+258 84 123 4567"
-                    />
+                          mpesaNumbers: [...settings.mpesaNumbers, ""],
+                        })}
+                      >
+                        <Plus className="mr-1 h-4 w-4" /> Adicionar número
+                      </Button>
+                    </div>
+                    {settings.mpesaNumbers.map((number, index) => (
+                      <div key={`mpesa-${index}`} className="flex gap-2">
+                        <Input
+                          id={`mpesaNumber-${index}`}
+                          aria-label={`Número M-Pesa ${index + 1}`}
+                          type="tel"
+                          inputMode="tel"
+                          value={number}
+                          onChange={(event) =>
+                            handleSettingsChange({
+                              ...settings,
+                              mpesaNumbers: settings.mpesaNumbers.map((item, itemIndex) =>
+                                itemIndex === index ? event.target.value : item,
+                              ),
+                            })
+                          }
+                          placeholder="+258 84 123 4567"
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label={`Remover número M-Pesa ${index + 1}`}
+                          onClick={() => handleSettingsChange({
+                            ...settings,
+                            mpesaNumbers: settings.mpesaNumbers.filter((_, itemIndex) => itemIndex !== index),
+                          })}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1163,48 +1252,87 @@ export default function CompanyPage() {
                       transferências bancárias
                     </AlertDescription>
                   </Alert>
-                  <div>
-                    <Label htmlFor="bankName">Nome do Banco *</Label>
-                    <Input
-                      id="bankName"
-                      value={settings.bankName || ""}
-                      onChange={(e) =>
-                        handleSettingsChange({
-                          ...settings,
-                          bankName: e.target.value,
-                        })
-                      }
-                      placeholder="Banco ABC"
-                    />
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-medium">Contas bancárias</h4>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSettingsChange({
+                        ...settings,
+                        bankAccounts: [...settings.bankAccounts, { bankName: "", bankAccount: "", bankCode: "" }],
+                      })}
+                    >
+                      <Plus className="mr-1 h-4 w-4" /> Adicionar banco
+                    </Button>
                   </div>
-                  <div>
-                    <Label htmlFor="bankAccount">Número de Conta *</Label>
-                    <Input
-                      id="bankAccount"
-                      value={settings.bankAccount || ""}
-                      onChange={(e) =>
-                        handleSettingsChange({
-                          ...settings,
-                          bankAccount: e.target.value,
-                        })
-                      }
-                      placeholder="123456789"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="bankCode">Código do Banco</Label>
-                    <Input
-                      id="bankCode"
-                      value={settings.bankCode || ""}
-                      onChange={(e) =>
-                        handleSettingsChange({
-                          ...settings,
-                          bankCode: e.target.value,
-                        })
-                      }
-                      placeholder="ABCMZ22"
-                    />
-                  </div>
+                  {settings.bankAccounts.map((account, index) => (
+                    <div key={`bank-${index}`} className="space-y-3 rounded-lg border p-4">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-medium">Banco {index + 1}</h4>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label={`Remover banco ${index + 1}`}
+                          onClick={() => handleSettingsChange({
+                            ...settings,
+                            bankAccounts: settings.bankAccounts.filter((_, itemIndex) => itemIndex !== index),
+                          })}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                      <div>
+                        <Label htmlFor={`bankName-${index}`}>Nome do Banco *</Label>
+                        <Input
+                          id={`bankName-${index}`}
+                          value={account.bankName}
+                          onChange={(event) =>
+                            handleSettingsChange({
+                              ...settings,
+                              bankAccounts: settings.bankAccounts.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, bankName: event.target.value } : item,
+                              ),
+                            })
+                          }
+                          placeholder="Banco ABC"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor={`bankAccount-${index}`}>Número de Conta *</Label>
+                        <Input
+                          id={`bankAccount-${index}`}
+                          value={account.bankAccount}
+                          onChange={(event) =>
+                            handleSettingsChange({
+                              ...settings,
+                              bankAccounts: settings.bankAccounts.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, bankAccount: event.target.value } : item,
+                              ),
+                            })
+                          }
+                          placeholder="123456789"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor={`bankCode-${index}`}>Código do Banco</Label>
+                        <Input
+                          id={`bankCode-${index}`}
+                          value={account.bankCode}
+                          onChange={(event) =>
+                            handleSettingsChange({
+                              ...settings,
+                              bankAccounts: settings.bankAccounts.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, bankCode: event.target.value } : item,
+                              ),
+                            })
+                          }
+                          placeholder="ABCMZ22"
+                        />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>
@@ -1317,23 +1445,23 @@ export default function CompanyPage() {
                 )}
               </div>
 
-              {settings.acceptBankTransfer && settings.bankName && (
+              {settings.acceptBankTransfer && settings.bankAccounts.length > 0 && (
                 <div className="border-t pt-6">
                   <h3 className="font-semibold text-neutral-dark mb-4">
                     Detalhes Bancários
                   </h3>
-                  <div className="bg-neutral-light p-4 rounded-lg space-y-2 text-sm">
-                    <p>
-                      <strong>Banco:</strong> {settings.bankName}
-                    </p>
-                    <p>
-                      <strong>Conta:</strong> {settings.bankAccount}
-                    </p>
-                    {settings.bankCode && (
+                  <div className="space-y-3">
+                    {settings.bankAccounts.map((account, index) => (
+                      <div key={`preview-bank-${index}`} className="bg-neutral-light p-4 rounded-lg space-y-2 text-sm">
+                        <p><strong>Banco:</strong> {account.bankName}</p>
+                        <p><strong>Conta:</strong> {account.bankAccount}</p>
+                        {account.bankCode && (
                       <p>
-                        <strong>Código:</strong> {settings.bankCode}
+                        <strong>Código:</strong> {account.bankCode}
                       </p>
                     )}
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

@@ -49,6 +49,9 @@ type StepUpdateData =
       bankName: string | null;
       bankAccount: string | null;
       bankCode: string | null;
+      bankAccounts: { bankName: string; bankAccount: string; bankCode: string }[];
+      emolaNumbers: string[];
+      mpesaNumbers: string[];
     };
 
 const stepIndexes: Record<OnboardingStep, number> = {
@@ -226,6 +229,11 @@ function validateStep(
       bankName: values.acceptBankTransfer ? bankName : null,
       bankAccount: values.acceptBankTransfer ? bankAccount : null,
       bankCode: values.acceptBankTransfer ? bankCode || null : null,
+      bankAccounts: values.acceptBankTransfer
+        ? [{ bankName, bankAccount, bankCode: bankCode || "" }]
+        : [],
+      emolaNumbers: [],
+      mpesaNumbers: [],
     },
   };
 }
@@ -280,6 +288,9 @@ export async function GET(request: Request) {
         bankName: true,
         bankAccount: true,
         bankCode: true,
+        bankAccounts: true,
+        emolaNumbers: true,
+        mpesaNumbers: true,
         settingsOnboardingCompleted: true,
         settingsOnboardingStep: true,
       },

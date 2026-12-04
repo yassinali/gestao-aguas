@@ -179,6 +179,9 @@ model Company {
   bankCode    String?
   emolaNumber String?
   mpesaNumber String?
+  bankAccounts Json     @default("[]")
+  emolaNumbers String[] @default([])
+  mpesaNumbers String[] @default([])
 
   // Pricing
   minimumCharge      Decimal @default(300)

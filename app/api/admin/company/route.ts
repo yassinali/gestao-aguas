@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { normalizeBankAccounts, normalizePaymentNumbers } from "@/lib/company-payment-details"
 import { Decimal } from "@prisma/client/runtime/library"
 import { NextResponse } from "next/server"
 import { subscriptionWriteGuard } from "@/lib/subscription"
@@ -89,6 +90,9 @@ export async function PUT(request: Request) {
         acceptBankTransfer: true,
         bankName: true,
         bankAccount: true,
+        bankAccounts: true,
+        emolaNumbers: true,
+        mpesaNumbers: true,
         logo: true,
         billingDueDay: true,
         billingDueNextMonth: true,
@@ -170,21 +174,52 @@ export async function PUT(request: Request) {
       return NextResponse.json({ company, contactOnly: true })
     }
 
+    const bankAccounts = body.bankAccounts === undefined
+      ? normalizeBankAccounts(
+          body.bankName || body.bankAccount || body.bankCode
+            ? [{ bankName: body.bankName, bankAccount: body.bankAccount, bankCode: body.bankCode }]
+            : [],
+        )
+      : normalizeBankAccounts(body.bankAccounts)
+    const emolaNumbers = body.emolaNumbers === undefined
+      ? normalizePaymentNumbers(undefined, body.emolaNumber)
+      : normalizePaymentNumbers(body.emolaNumbers)
+    const mpesaNumbers = body.mpesaNumbers === undefined
+      ? normalizePaymentNumbers(undefined, body.mpesaNumber)
+      : normalizePaymentNumbers(body.mpesaNumbers)
+    const invalidBankAccounts =
+      !Array.isArray(body.bankAccounts) && body.bankAccounts !== undefined ||
+      bankAccounts.some((account) => !account.bankName.trim() || !account.bankAccount.trim()) ||
+      (Array.isArray(body.bankAccounts) && bankAccounts.length !== body.bankAccounts.length)
+    const invalidEmolaNumbers =
+      (body.emolaNumbers !== undefined && !Array.isArray(body.emolaNumbers)) ||
+      emolaNumbers.some((number) => !number.trim()) ||
+      (Array.isArray(body.emolaNumbers) && body.emolaNumbers.length !== emolaNumbers.length)
+    const invalidMpesaNumbers =
+      (body.mpesaNumbers !== undefined && !Array.isArray(body.mpesaNumbers)) ||
+      mpesaNumbers.some((number) => !number.trim()) ||
+      (Array.isArray(body.mpesaNumbers) && body.mpesaNumbers.length !== mpesaNumbers.length)
+    if (invalidBankAccounts || invalidEmolaNumbers || invalidMpesaNumbers) {
+      return NextResponse.json({ error: "Os dados das contas bancárias ou números de pagamento são inválidos." }, { status: 400 })
+    }
+
     const bankTransferSettingsChanged =
       currentCompany &&
       (body.acceptBankTransfer !== currentCompany.acceptBankTransfer ||
-        body.bankName !== currentCompany.bankName ||
-        body.bankAccount !== currentCompany.bankAccount)
+        (body.bankAccounts !== undefined
+          ? JSON.stringify(bankAccounts) !== JSON.stringify(normalizeBankAccounts(currentCompany.bankAccounts))
+          : body.bankName !== currentCompany.bankName ||
+            body.bankAccount !== currentCompany.bankAccount))
     if (
       bankTransferSettingsChanged &&
       body.acceptBankTransfer &&
-      (!body.bankName || !body.bankAccount)
+      bankAccounts.length === 0
     ) {
       return NextResponse.json({ error: "Bank details required for bank transfers" }, { status: 400 })
     }
     if (
       body.acceptEmola === true &&
-      (typeof body.emolaNumber !== "string" || !body.emolaNumber.trim())
+      emolaNumbers.length === 0
     ) {
       return NextResponse.json(
         { error: "Indique o número de telefone para pagamentos por e-Mola." },
@@ -193,7 +228,7 @@ export async function PUT(request: Request) {
     }
     if (
       body.acceptMpesa === true &&
-      (typeof body.mpesaNumber !== "string" || !body.mpesaNumber.trim())
+      mpesaNumbers.length === 0
     ) {
       return NextResponse.json(
         { error: "Indique o número de telefone para pagamentos por M-Pesa." },
@@ -326,17 +361,14 @@ export async function PUT(request: Request) {
         acceptBankTransfer: body.acceptBankTransfer,
         acceptEmola: body.acceptEmola,
         acceptMpesa: body.acceptMpesa,
-        bankName: body.bankName || null,
-        bankAccount: body.bankAccount || null,
-        bankCode: body.bankCode || null,
-        emolaNumber:
-          typeof body.emolaNumber === "string" && body.emolaNumber.trim()
-            ? body.emolaNumber.trim()
-            : null,
-        mpesaNumber:
-          typeof body.mpesaNumber === "string" && body.mpesaNumber.trim()
-            ? body.mpesaNumber.trim()
-            : null,
+        bankAccounts,
+        emolaNumbers,
+        mpesaNumbers,
+        bankName: bankAccounts[0]?.bankName || null,
+        bankAccount: bankAccounts[0]?.bankAccount || null,
+        bankCode: bankAccounts[0]?.bankCode || null,
+        emolaNumber: emolaNumbers[0] || null,
+        mpesaNumber: mpesaNumbers[0] || null,
         ...(body.logo !== undefined && { logo: body.logo }),
       },
     })
