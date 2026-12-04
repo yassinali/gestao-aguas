@@ -147,8 +147,10 @@ function orderStatusLabel(status: string) {
 }
 
 function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "PENDING" || status === "DELIVERED") return "destructive";
-  if (status === "COMPLETED" || status === "RESOLVED") return "secondary";
+  if (status === "PENDING") return "destructive";
+  if (status === "DELIVERED" || status === "COMPLETED" || status === "RESOLVED") {
+    return "secondary";
+  }
   return "outline";
 }
 

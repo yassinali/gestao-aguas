@@ -1562,7 +1562,15 @@ export default function ReportsPage() {
                         </TableCell>
                         <TableCell>{new Date(notice.createdAt).toLocaleDateString("pt-MZ")}</TableCell>
                         <TableCell>
-                          <Badge variant={notice.status === "PENDING" ? "destructive" : "outline"}>
+                          <Badge
+                            variant={
+                              notice.status === "PENDING"
+                                ? "destructive"
+                                : notice.status === "DELIVERED" || notice.status === "RESOLVED"
+                                  ? "secondary"
+                                  : "outline"
+                            }
+                          >
                             {notice.status === "PENDING"
                               ? "Pendente"
                               : notice.status === "DELIVERED"
@@ -1710,7 +1718,11 @@ export default function ReportsPage() {
                         <TableCell>
                           <Badge
                             variant={
-                              order.status === "PENDING" ? "destructive" : "outline"
+                              order.status === "PENDING"
+                                ? "destructive"
+                                : order.status === "COMPLETED"
+                                  ? "secondary"
+                                  : "outline"
                             }
                           >
                             {order.status === "PENDING"
