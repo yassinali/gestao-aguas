@@ -625,7 +625,7 @@ export default function InvoicesHistoryPage() {
             <DialogTitle>Cancelar factura {invoiceToCancel?.invoiceNumber}</DialogTitle>
             <DialogDescription>
               O cancelamento é definitivo e só está disponível para facturas sem pagamentos.
-              Indique o motivo; esta informação será guardada na factura e nos logs da empresa.
+              Indique o motivo.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
