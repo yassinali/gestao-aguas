@@ -226,7 +226,7 @@ export function InvoicePDFButton({
               ${payment.invoice.meter?.zone ? `<p><strong>Zona:</strong> ${escapeHtml(payment.invoice.meter.zone)}</p>` : ""}
               <p><strong>Referência:</strong> ${escapeHtml(period)}</p>
               <p><strong>Factura:</strong> ${escapeHtml(payment.invoice.invoiceNumber)}</p>
-              <p><strong>Data e hora do pagamento:</strong> ${escapeHtml(paymentDate)}</p>
+              <p><strong>Data:</strong> ${escapeHtml(paymentDate)}</p>
               <p><strong>Método:</strong> ${escapeHtml(paymentMethodLabels[payment.paymentMethod] ?? payment.paymentMethod)}</p>
               ${payment.paymentReference ? `<p><strong>Referência de pagamento:</strong> ${escapeHtml(payment.paymentReference)}</p>` : ""}
             </section>
