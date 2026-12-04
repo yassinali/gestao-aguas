@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Eye, Download, AlertCircle, CheckCircle, Loader2 } from "lucide-react"
+import { Eye, Download, AlertCircle, CheckCircle, Loader2, ChevronLeft, ChevronRight } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
@@ -40,60 +40,167 @@ interface Invoice {
   remainingAmount: number
 }
 
+type InvoiceFilter = "ALL" | "PENDING" | "PAID" | "PARTIAL" | "OVERDUE"
+
+const INVOICE_PAGE_SIZE = 10
+
+function isInvoiceFilter(value: string | null): value is InvoiceFilter {
+  return value === "ALL" || value === "PENDING" || value === "PAID" ||
+    value === "PARTIAL" || value === "OVERDUE"
+}
+
+function isDateInputValue(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+function getLocalDateInputValue(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function getInvoicePaymentState(invoice: Invoice) {
+  const totalAmount = Number(invoice.totalAmount) || 0
+  const remainingAmount = Math.max(0, Number(invoice.remainingAmount) || 0)
+  const isPaid = invoice.status === "PAID" || remainingAmount <= 0
+  const isPartial = !isPaid && remainingAmount < totalAmount
+  const isOverdue =
+    !isPaid &&
+    (invoice.status === "OVERDUE" || new Date(invoice.dueDate).getTime() < Date.now())
+
+  return { isPaid, isPartial, isOverdue }
+}
+
 export default function MyInvoicesPage() {
   const { data: session } = useSessionData()
   const isSuperAdmin = isSuperAdminEmail(session?.user?.email)
+  const sessionUserId = session?.user?.id
+  const sessionCompanyId = session?.user?.companyId
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [statusFilter, setStatusFilter] = useState("ALL")
+  const [statusFilter, setStatusFilter] = useState<InvoiceFilter>("ALL")
+  const [dateFrom, setDateFrom] = useState("")
+  const [dateTo, setDateTo] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
+  const [isUrlInitialized, setIsUrlInitialized] = useState(false)
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null)
 
   useEffect(() => {
-    const fetchInvoices = async () => {
-      try {
-        if (!session?.user) return
+    const params = new URLSearchParams(window.location.search)
+    const requestedStatus = params.get("status")
+    const requestedFrom = params.get("from")
+    const requestedTo = params.get("to")
+    const requestedPage = Number.parseInt(params.get("page") ?? "1", 10)
+    setStatusFilter(isInvoiceFilter(requestedStatus) ? requestedStatus : "ALL")
+    setDateFrom(isDateInputValue(requestedFrom) ? requestedFrom : "")
+    setDateTo(isDateInputValue(requestedTo) ? requestedTo : "")
+    setCurrentPage(Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1)
+    setIsUrlInitialized(true)
+  }, [])
 
+  useEffect(() => {
+    if (!isUrlInitialized) return
+    const url = new URL(window.location.href)
+    url.searchParams.set("status", statusFilter)
+    if (dateFrom) url.searchParams.set("from", dateFrom)
+    else url.searchParams.delete("from")
+    if (dateTo) url.searchParams.set("to", dateTo)
+    else url.searchParams.delete("to")
+    if (currentPage > 1) url.searchParams.set("page", String(currentPage))
+    else url.searchParams.delete("page")
+    window.history.replaceState(window.history.state, "", url)
+  }, [statusFilter, dateFrom, dateTo, currentPage, isUrlInitialized])
+
+  useEffect(() => {
+    let isActive = true
+    const fetchInvoices = async () => {
+      setIsLoading(true)
+      try {
         const response = await fetch("/api/client/invoices")
-        if (response.ok) {
-          const data = await response.json()
-          setInvoices(data.invoices)
+        const data = await response.json()
+        if (!response.ok) {
+          throw new Error(data.error || "Falha ao carregar as facturas.")
         }
+        if (isActive) setInvoices(data.invoices)
       } catch (error) {
         console.error("Error fetching invoices:", error)
-        toast("Falha ao carregar as faturas")
+        if (isActive) {
+          toast.error(error instanceof Error ? error.message : "Falha ao carregar as facturas.")
+        }
       } finally {
-        setIsLoading(false)
+        if (isActive) setIsLoading(false)
       }
     }
 
-    fetchInvoices()
-  }, [session, toast])
+    if (sessionUserId) void fetchInvoices()
+    else setIsLoading(false)
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "PAID":
-        return "bg-green-100 text-green-800"
-      case "PENDING":
-        return "bg-yellow-100 text-yellow-800"
-      case "OVERDUE":
-        return "bg-red-100 text-red-800"
-      default:
-        return "bg-gray-100 text-gray-800"
+    return () => {
+      isActive = false
     }
+  }, [sessionUserId, sessionCompanyId])
+
+  const getStatusLabel = (invoice: Invoice) => {
+    const { isPaid, isPartial, isOverdue } = getInvoicePaymentState(invoice)
+    if (isPaid) return "Paga"
+    if (isOverdue) return isPartial ? "Parcial em atraso" : "Em atraso"
+    if (isPartial) return "Parcial"
+    return "Pendente"
   }
 
-  const filteredInvoices = statusFilter === "ALL" ? invoices : invoices.filter((i) => i.status === statusFilter)
+  const getStatusColor = (invoice: Invoice) => {
+    const { isPaid, isPartial, isOverdue } = getInvoicePaymentState(invoice)
+    if (isPaid) return "bg-green-100 text-green-800"
+    if (isOverdue) return "bg-red-100 text-red-800"
+    if (isPartial) return "bg-blue-100 text-blue-800"
+    return "bg-yellow-100 text-yellow-800"
+  }
+
+  const filteredInvoices = invoices.filter((invoice) => {
+    const { isPaid, isPartial, isOverdue } = getInvoicePaymentState(invoice)
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (statusFilter === "PAID" && isPaid) ||
+      (statusFilter === "PARTIAL" && isPartial) ||
+      (statusFilter === "OVERDUE" && isOverdue) ||
+      (statusFilter === "PENDING" && !isPaid && !isPartial && !isOverdue)
+    const issueDate = getLocalDateInputValue(invoice.issuanceDate)
+    return (
+      matchesStatus &&
+      (!dateFrom || issueDate >= dateFrom) &&
+      (!dateTo || issueDate <= dateTo)
+    )
+  })
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / INVOICE_PAGE_SIZE))
+  const effectivePage = Math.min(currentPage, totalPages)
+  const paginatedInvoices = filteredInvoices.slice(
+    (effectivePage - 1) * INVOICE_PAGE_SIZE,
+    effectivePage * INVOICE_PAGE_SIZE,
+  )
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages)
+  }, [currentPage, totalPages])
 
   const stats = {
     total: invoices.length,
-    pending: invoices.filter((i) => i.status === "PENDING").length,
-    paid: invoices.filter((i) => i.status === "PAID").length,
-    overdue: invoices.filter((i) => i.status === "OVERDUE").length,
+    pending: invoices.filter((invoice) => {
+      const state = getInvoicePaymentState(invoice)
+      return !state.isPaid && !state.isPartial && !state.isOverdue
+    }).length,
+    paid: invoices.filter((invoice) => getInvoicePaymentState(invoice).isPaid).length,
+    partial: invoices.filter((invoice) => getInvoicePaymentState(invoice).isPartial).length,
+    overdue: invoices.filter((invoice) => getInvoicePaymentState(invoice).isOverdue).length,
     totalPending: invoices
-      .filter((i) => i.status === "PENDING" || i.status === "OVERDUE")
-      .reduce((sum, i) => sum + Number(i.totalAmount), 0),
+      .reduce((sum, invoice) => sum + Math.max(0, Number(invoice.remainingAmount) || 0), 0),
     averageConsumption:
       invoices.length > 0
         ? (invoices.reduce((sum, i) => sum + Number(i.consumption), 0) / invoices.length).toFixed(2)
@@ -156,10 +263,10 @@ export default function MyInvoicesPage() {
     <div className="p-8 space-y-6">
       <div>
         <h1 className="text-3xl font-bold text-neutral-dark">
-          {isSuperAdmin ? "Facturas da empresa" : "As Minhas Faturas"}
+          {isSuperAdmin ? "Facturas da empresa" : "As Minhas Facturas"}
         </h1>
         <p className="text-neutral-medium mt-2">
-          {isSuperAdmin ? "Consulte as facturas da empresa seleccionada" : "Consulte e gere as suas faturas de fornecimento de água"}
+          {isSuperAdmin ? "Consulte as facturas da empresa seleccionada" : "Consulte e gere as suas facturas de fornecimento de água"}
         </p>
       </div>
 
@@ -167,16 +274,16 @@ export default function MyInvoicesPage() {
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            Tem {stats.overdue} fatura{stats.overdue !== 1 ? "s" : ""} em atraso. Por favor, regularize o pagamento o
+            Tem {stats.overdue} factura{stats.overdue !== 1 ? "s" : ""} em atraso. Por favor, regularize o pagamento o
             mais breve possível.
           </AlertDescription>
         </Alert>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Total de Faturas</CardTitle>
+            <CardTitle className="text-sm font-medium">Total de facturas</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-neutral-dark">{stats.total}</div>
@@ -200,7 +307,15 @@ export default function MyInvoicesPage() {
         </Card>
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Em Atraso</CardTitle>
+            <CardTitle className="text-sm font-medium">Parciais</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-700">{stats.partial}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium">Em atraso</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-destructive">{stats.overdue}</div>
@@ -208,11 +323,11 @@ export default function MyInvoicesPage() {
         </Card>
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Montante em Dívida</CardTitle>
+            <CardTitle className="text-sm font-medium">Saldo por pagar</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-xl font-bold text-neutral-dark">
-              {stats.totalPending.toLocaleString("pt-PT", { minimumFractionDigits: 2 })} MT
+              {stats.totalPending.toLocaleString("pt-MZ", { minimumFractionDigits: 2 })} MT
             </div>
           </CardContent>
         </Card>
@@ -220,47 +335,91 @@ export default function MyInvoicesPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <CardTitle>Faturas Recentes</CardTitle>
-              <CardDescription>Lista completa das suas faturas de fornecimento de água</CardDescription>
+              <CardTitle>Facturas</CardTitle>
+              <CardDescription>Lista completa das suas facturas de fornecimento de água</CardDescription>
             </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Filtrar por estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Todas</SelectItem>
-                <SelectItem value="PENDING">Pendentes</SelectItem>
-                <SelectItem value="PAID">Pagas</SelectItem>
-                <SelectItem value="OVERDUE">Em Atraso</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+              <div className="space-y-1">
+                <label htmlFor="invoice-status-filter" className="text-sm font-medium">Estado</label>
+                <Select
+                  value={statusFilter}
+                  onValueChange={(value) => {
+                    if (isInvoiceFilter(value)) {
+                      setStatusFilter(value)
+                      setCurrentPage(1)
+                    }
+                  }}
+                >
+                  <SelectTrigger id="invoice-status-filter" className="w-full sm:w-40">
+                    <SelectValue placeholder="Filtrar por estado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Todas</SelectItem>
+                    <SelectItem value="PENDING">Pendentes</SelectItem>
+                    <SelectItem value="PAID">Pagas</SelectItem>
+                    <SelectItem value="PARTIAL">Parciais</SelectItem>
+                    <SelectItem value="OVERDUE">Em atraso</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="invoice-date-from" className="text-sm font-medium">Emitidas desde</label>
+                <input
+                  id="invoice-date-from"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(event) => {
+                    setDateFrom(event.target.value)
+                    setCurrentPage(1)
+                  }}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm sm:w-auto"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="invoice-date-to" className="text-sm font-medium">Até</label>
+                <input
+                  id="invoice-date-to"
+                  type="date"
+                  value={dateTo}
+                  onChange={(event) => {
+                    setDateTo(event.target.value)
+                    setCurrentPage(1)
+                  }}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm sm:w-auto"
+                />
+              </div>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="text-center py-8 text-neutral-medium">A carregar facturas...</div>
+          ) : dateFrom && dateTo && dateFrom > dateTo ? (
+            <div className="text-center py-8 text-destructive">
+              A data inicial não pode ser posterior à data final.
+            </div>
           ) : filteredInvoices.length === 0 ? (
             <div className="text-center py-8 text-neutral-medium">
-              {statusFilter === "ALL" ? "Nenhuma fatura encontrada" : `Nenhuma fatura ${statusFilter.toLowerCase()}`}
+              Nenhuma factura encontrada para os filtros seleccionados.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>N.º da Fatura</TableHead>
-                    <TableHead>Data de Emissão</TableHead>
-                    <TableHead>Data de Vencimento</TableHead>
+                    <TableHead>N.º da factura</TableHead>
+                    <TableHead>Data de emissão</TableHead>
+                    <TableHead>Data de vencimento</TableHead>
                     <TableHead>Consumo facturado (m³)</TableHead>
                     <TableHead>Montante (MT)</TableHead>
                     <TableHead>Estado</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
+                    <TableHead className="text-right">Acções</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredInvoices.map((invoice) => (
+                  {paginatedInvoices.map((invoice) => (
                     <TableRow key={invoice.id}>
                       <TableCell className="font-medium">
                         <div className="flex flex-wrap items-center gap-2">
@@ -284,6 +443,12 @@ export default function MyInvoicesPage() {
                       </TableCell>
                       <TableCell className="font-semibold">
                         {Number(invoice.totalAmount).toLocaleString("pt-PT", { minimumFractionDigits: 2 })}
+                        {Number(invoice.remainingAmount) < Number(invoice.totalAmount) &&
+                          Number(invoice.remainingAmount) > 0 && (
+                            <div className="text-xs font-normal text-neutral-medium">
+                              Por pagar: {Number(invoice.remainingAmount).toLocaleString("pt-MZ", { minimumFractionDigits: 2 })} MT
+                            </div>
+                          )}
                         {Number(invoice.lateFeeAmount) > 0 && (
                           <div className="text-xs font-normal text-destructive">
                             Inclui multa de {Number(invoice.lateFeeAmount).toFixed(2)} MT
@@ -291,7 +456,7 @@ export default function MyInvoicesPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Badge className={getStatusColor(invoice.status)}>{invoice.status}</Badge>
+                        <Badge className={getStatusColor(invoice)}>{getStatusLabel(invoice)}</Badge>
                       </TableCell>
                       <TableCell className="text-right space-x-2 flex justify-end">
                         <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => openInvoiceDetails(invoice)}>
@@ -302,7 +467,7 @@ export default function MyInvoicesPage() {
                             <span
                               tabIndex={0}
                               className={`inline-flex ${
-                                invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                                getInvoicePaymentState(invoice).isPaid
                                   ? "cursor-not-allowed"
                                   : "cursor-pointer"
                               }`}
@@ -313,12 +478,11 @@ export default function MyInvoicesPage() {
                                 onClick={() => handleDownloadInvoice(invoice)}
                                 disabled={
                                   downloadingInvoiceId === invoice.id ||
-                                  invoice.status === "PAID" ||
-                                  Number(invoice.remainingAmount) <= 0
+                                  getInvoicePaymentState(invoice).isPaid
                                 }
                                 aria-label={`Descarregar factura ${invoice.invoiceNumber}`}
                                 className={
-                                  invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                                  getInvoicePaymentState(invoice).isPaid
                                     ? "cursor-not-allowed"
                                     : "cursor-pointer"
                                 }
@@ -330,7 +494,7 @@ export default function MyInvoicesPage() {
                             </span>
                           </TooltipTrigger>
                           <TooltipContent>
-                            {invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0
+                            {getInvoicePaymentState(invoice).isPaid
                               ? "Esta factura já foi paga e não pode ser descarregada."
                               : "Descarregar factura"}
                           </TooltipContent>
@@ -342,6 +506,41 @@ export default function MyInvoicesPage() {
               </Table>
             </div>
           )}
+          {!isLoading && filteredInvoices.length > 0 && !(dateFrom && dateTo && dateFrom > dateTo) && (
+            <div className="mt-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-neutral-medium">
+                A mostrar {(effectivePage - 1) * INVOICE_PAGE_SIZE + 1}–
+                {Math.min(effectivePage * INVOICE_PAGE_SIZE, filteredInvoices.length)} de {filteredInvoices.length} facturas
+              </p>
+              <div className="flex items-center justify-between gap-3 sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                  disabled={effectivePage <= 1}
+                  aria-label="Página anterior"
+                >
+                  <ChevronLeft className="mr-1 h-4 w-4" />
+                  Anterior
+                </Button>
+                <span className="text-sm text-neutral-medium">
+                  Página {effectivePage} de {totalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                  disabled={effectivePage >= totalPages}
+                  aria-label="Página seguinte"
+                >
+                  Seguinte
+                  <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -349,24 +548,24 @@ export default function MyInvoicesPage() {
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Detalhes da Fatura</DialogTitle>
+              <DialogTitle>Detalhes da factura</DialogTitle>
               <DialogDescription>{selectedInvoice.invoiceNumber}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
-                  <p className="text-neutral-medium">Data de Emissão</p>
+                  <p className="text-neutral-medium">Data de emissão</p>
                   <p className="font-semibold">{new Date(selectedInvoice.issuanceDate).toLocaleDateString("pt-PT")}</p>
                 </div>
                 <div>
-                  <p className="text-neutral-medium">Data de Vencimento</p>
+                  <p className="text-neutral-medium">Data de vencimento</p>
                   <p className="font-semibold">{new Date(selectedInvoice.dueDate).toLocaleDateString("pt-PT")}</p>
                 </div>
               </div>
 
               <div className="bg-neutral-light p-4 rounded-lg space-y-3">
                 {(() => {
-                  const { baseCharge, unitPrice, consumptionCost } = getInvoiceCalculations(selectedInvoice)
+                  const { baseCharge, consumptionCost } = getInvoiceCalculations(selectedInvoice)
                   return (
                     <>
                       <div className="flex justify-between">
@@ -442,7 +641,7 @@ export default function MyInvoicesPage() {
               </div>
 
               <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-lg">
-                {selectedInvoice.status === "PAID" ? (
+                {getInvoicePaymentState(selectedInvoice).isPaid ? (
                   <>
                     <CheckCircle className="w-5 h-5 text-green-600" />
                     <span className="text-sm font-semibold text-green-700">Paga</span>
@@ -450,10 +649,28 @@ export default function MyInvoicesPage() {
                 ) : (
                   <>
                     <AlertCircle className="w-5 h-5 text-warning" />
-                    <span className="text-sm font-semibold">Estado: {selectedInvoice.status}</span>
+                    <span className="text-sm font-semibold">Estado: {getStatusLabel(selectedInvoice)}</span>
                   </>
                 )}
               </div>
+              {getInvoicePaymentState(selectedInvoice).isPartial && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+                  <p>
+                    Valor pago:{" "}
+                    <strong>
+                      {(Number(selectedInvoice.totalAmount) - Number(selectedInvoice.remainingAmount))
+                        .toLocaleString("pt-MZ", { minimumFractionDigits: 2 })} MT
+                    </strong>
+                  </p>
+                  <p>
+                    Saldo por pagar:{" "}
+                    <strong>
+                      {Number(selectedInvoice.remainingAmount)
+                        .toLocaleString("pt-MZ", { minimumFractionDigits: 2 })} MT
+                    </strong>
+                  </p>
+                </div>
+              )}
 
               <Button onClick={() => setIsDialogOpen(false)} className="w-full cursor-pointer">
                 Fechar

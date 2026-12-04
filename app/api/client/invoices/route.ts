@@ -20,6 +20,7 @@ export async function GET(request: Request) {
 
     const invoices = await prisma.invoice.findMany({
       where: {
+        status: { not: "CANCELED" },
         contract:{
            client: {
            ...(isSuperAdmin ? { companyId } : { createdById: session.user.id }),
