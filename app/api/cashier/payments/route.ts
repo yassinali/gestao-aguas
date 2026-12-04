@@ -191,6 +191,9 @@ export async function POST(request: Request) {
       if (invoice.status === "PAID") {
         return { error: "Invoice is already paid", status: 400 as const }
       }
+      if (invoice.status === "CANCELED") {
+        return { error: "Não é possível registar pagamentos numa factura cancelada.", status: 400 as const }
+      }
 
       const totalPaid = await transaction.payment.aggregate({
         where: { invoiceId: body.invoiceId },

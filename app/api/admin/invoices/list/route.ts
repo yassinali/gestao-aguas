@@ -35,6 +35,7 @@ export async function GET(request: Request) {
       case "PENDING":
       case "PAID":
       case "OVERDUE":
+      case "CANCELED":
         whereClause.status = statusParam;
         break;
       default:
@@ -110,6 +111,7 @@ export async function GET(request: Request) {
         totalAmount,
         remainingAmount,
         isOverdue,
+        hasPayments: invoice.payments.length > 0,
       };
     });
 

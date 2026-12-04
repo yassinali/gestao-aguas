@@ -423,6 +423,8 @@ model Invoice {
   dueDate      DateTime
   status       InvoiceStatus @default(PENDING)
   notes        String?
+  cancellationReason String?
+  canceledAt   DateTime?
 
   issuedById String
   issuedBy   User   @relation("IssuedBy", fields: [issuedById], references: [id])

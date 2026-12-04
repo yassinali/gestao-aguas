@@ -26,7 +26,8 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { FileText, ChevronLeft, ChevronRight, Ban } from "lucide-react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { InvoicePDFButton } from "@/components/invoice-pdf-button";
 import {
@@ -37,6 +38,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 
 interface Invoice {
   id: string;
@@ -58,9 +60,11 @@ interface Invoice {
   dueDate: string;
   status: string;
   isOverdue: boolean;
+  hasPayments: boolean;
+  cancellationReason: string | null;
 }
 
-type InvoiceStatusFilter = "UNPAID" | "ALL" | "PENDING" | "PAID" | "OVERDUE";
+type InvoiceStatusFilter = "UNPAID" | "ALL" | "PENDING" | "PAID" | "OVERDUE" | "CANCELED";
 
 const INVOICE_PAGE_SIZE = 10;
 
@@ -70,7 +74,8 @@ function isInvoiceStatusFilter(value: string | null): value is InvoiceStatusFilt
     value === "ALL" ||
     value === "PENDING" ||
     value === "PAID" ||
-    value === "OVERDUE"
+    value === "OVERDUE" ||
+    value === "CANCELED"
   );
 }
 
@@ -117,6 +122,9 @@ export default function InvoicesHistoryPage() {
   const [isPreviewingInvoices, setIsPreviewingInvoices] = useState(false);
   const [isGeneratingInvoices, setIsGeneratingInvoices] = useState(false);
   const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState(false);
+  const [invoiceToCancel, setInvoiceToCancel] = useState<Invoice | null>(null);
+  const [cancellationReason, setCancellationReason] = useState("");
+  const [isCancelingInvoice, setIsCancelingInvoice] = useState(false);
 
   const fetchInvoices = useCallback(async () => {
     if (!canViewInvoices) return;
@@ -223,14 +231,51 @@ export default function InvoicesHistoryPage() {
     }
   };
 
+  const handleCancelInvoice = async () => {
+    if (!invoiceToCancel) return;
+    const reason = cancellationReason.trim();
+    if (!reason) {
+      toast.error("Indique o motivo do cancelamento.");
+      return;
+    }
+
+    setIsCancelingInvoice(true);
+    try {
+      const response = await fetch("/api/admin/invoices/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invoiceId: invoiceToCancel.id, reason }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível cancelar a factura.");
+      }
+
+      toast.success(`Factura ${invoiceToCancel.invoiceNumber} cancelada. Motivo registado nos logs.`);
+      setInvoiceToCancel(null);
+      setCancellationReason("");
+      await fetchInvoices();
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível cancelar a factura.",
+      );
+    } finally {
+      setIsCancelingInvoice(false);
+    }
+  };
+
   const getStatusColor = (status: string, isOverdue: boolean) => {
     if (isOverdue) return "bg-red-100 text-red-800";
     if (status === "PAID") return "bg-green-100 text-green-800";
     if (status === "PENDING") return "bg-yellow-100 text-yellow-800";
+    if (status === "CANCELED") return "bg-gray-100 text-gray-600";
     return "bg-gray-100 text-gray-800";
   };
 
   const getStatusLabel = (status: string, isOverdue: boolean) => {
+    if (status === "CANCELED") return "CANCELADA";
     if (isOverdue) return "ATRASADA";
     return status;
   };
@@ -375,6 +420,7 @@ export default function InvoicesHistoryPage() {
               <SelectItem value="PENDING">Pendentes</SelectItem>
               <SelectItem value="PAID">Pagas</SelectItem>
               <SelectItem value="OVERDUE">Atrasadas</SelectItem>
+              <SelectItem value="CANCELED">Canceladas</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -392,7 +438,9 @@ export default function InvoicesHistoryPage() {
                   ? "Facturas pagas"
                   : statusFilter === "OVERDUE"
                     ? "Facturas atrasadas"
-                    : "Todas as facturas"}
+                      : statusFilter === "CANCELED"
+                        ? "Facturas canceladas"
+                        : "Todas as facturas"}
           </CardTitle>
           <CardDescription>
             {statusFilter === "UNPAID"
@@ -475,22 +523,53 @@ export default function InvoicesHistoryPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge
-                            className={getStatusColor(
-                              invoice.status,
-                              invoice.isOverdue
+                          <div className="space-y-1">
+                            <Badge
+                              className={getStatusColor(
+                                invoice.status,
+                                invoice.isOverdue
+                              )}
+                            >
+                              {getStatusLabel(invoice.status, invoice.isOverdue)}
+                            </Badge>
+                            {invoice.status === "CANCELED" && invoice.cancellationReason && (
+                              <p className="max-w-56 whitespace-normal text-left text-xs text-neutral-medium">
+                                Motivo: {invoice.cancellationReason}
+                              </p>
                             )}
-                          >
-                            {getStatusLabel(invoice.status, invoice.isOverdue)}
-                          </Badge>
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          <InvoicePDFButton
-                            hasPayments={invoice.totalAmount > invoice.remainingAmount}
-                            isPaid={invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0}
-                            invoiceId={invoice.id}
-                            invoiceNumber={invoice.invoiceNumber}
-                          />
+                          <div className="flex items-center justify-end gap-2">
+                            <InvoicePDFButton
+                              hasPayments={invoice.totalAmount > invoice.remainingAmount}
+                              isPaid={
+                                invoice.status === "PAID" ||
+                                invoice.status === "CANCELED" ||
+                                Number(invoice.remainingAmount) <= 0
+                              }
+                              invoiceId={invoice.id}
+                              invoiceNumber={invoice.invoiceNumber}
+                            />
+                            {session?.user.role === "ADMIN" &&
+                              (invoice.status === "PENDING" || invoice.status === "OVERDUE") &&
+                              !invoice.hasPayments && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="outline"
+                                  className="text-destructive hover:text-destructive"
+                                  aria-label={`Cancelar factura ${invoice.invoiceNumber}`}
+                                  title="Cancelar factura"
+                                  onClick={() => {
+                                    setInvoiceToCancel(invoice);
+                                    setCancellationReason("");
+                                  }}
+                                >
+                                  <Ban className="h-4 w-4" />
+                                </Button>
+                              )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -530,6 +609,60 @@ export default function InvoicesHistoryPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={invoiceToCancel !== null}
+        onOpenChange={(open) => {
+          if (isCancelingInvoice) return;
+          if (!open) {
+            setInvoiceToCancel(null);
+            setCancellationReason("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancelar factura {invoiceToCancel?.invoiceNumber}</DialogTitle>
+            <DialogDescription>
+              O cancelamento é definitivo e só está disponível para facturas sem pagamentos.
+              Indique o motivo; esta informação será guardada na factura e nos logs da empresa.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="invoice-cancellation-reason">Motivo do cancelamento *</Label>
+            <Textarea
+              id="invoice-cancellation-reason"
+              value={cancellationReason}
+              onChange={(event) => setCancellationReason(event.target.value)}
+              placeholder="Ex.: factura emitida por engano ou duplicada."
+              maxLength={1000}
+              disabled={isCancelingInvoice}
+              rows={4}
+            />
+            <p className="text-right text-xs text-neutral-medium">
+              {cancellationReason.length}/1000
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setInvoiceToCancel(null)}
+              disabled={isCancelingInvoice}
+            >
+              Voltar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleCancelInvoice}
+              disabled={isCancelingInvoice || !cancellationReason.trim()}
+            >
+              {isCancelingInvoice ? "A cancelar..." : "Confirmar cancelamento"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={isInvoiceDialogOpen}

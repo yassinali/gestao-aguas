@@ -130,6 +130,12 @@ export async function GET(request: Request) {
     if (invoice.companyId !== companyId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
+    if (invoice.status === "CANCELED") {
+      return NextResponse.json(
+        { error: "Esta factura foi cancelada e não pode ser descarregada." },
+        { status: 409 },
+      );
+    }
 
     const [payments, currentMeterReading, previousMeterReading] = await Promise.all([
       prisma.payment.findMany({
