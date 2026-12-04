@@ -157,9 +157,10 @@ model Company {
   estimatedInvoiceSampleSize Int     @default(4)
   lateFeePercentage          Decimal @default(0) @db.Decimal(5, 2)
 
-  cutNoticeMinOverdueDays      Int?
+  cutNoticeMinOverdueDays      Int      @default(60)
   cutNoticeMinimumDebt         Decimal?  @db.Decimal(12, 2)
   cutNoticeSettingsCompletedAt DateTime?
+  cutOrderDelayDays            Int      @default(30)
 
   // Logo
   logo String?

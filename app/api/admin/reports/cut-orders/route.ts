@@ -40,7 +40,11 @@ export async function GET(request: Request) {
     return NextResponse.json({
       orders: orders.map(({ cycleKey, ...order }) => ({
         ...order,
-        source: cycleKey.startsWith("MANUAL:") ? "MANUAL" : "EXCEL_IMPORT",
+        source: cycleKey.startsWith("AUTOMATIC:")
+          ? "AUTOMATIC"
+          : cycleKey.startsWith("MANUAL:")
+            ? "MANUAL"
+            : "EXCEL_IMPORT",
       })),
     });
   } catch (error) {

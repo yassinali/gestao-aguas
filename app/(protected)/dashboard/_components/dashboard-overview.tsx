@@ -615,7 +615,11 @@ export default function DashboardOverview() {
                                 {order.client.name} · Contador {order.meter.meterNumber}
                               </p>
                               <Badge variant="outline">
-                                {order.source === "MANUAL" ? "Manual" : "Excel"}
+                                {order.source === "AUTOMATIC"
+                                  ? "Automática"
+                                  : order.source === "MANUAL"
+                                    ? "Manual"
+                                    : "Excel"}
                               </Badge>
                             </div>
                             <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-medium">

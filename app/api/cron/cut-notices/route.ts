@@ -4,6 +4,37 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSubscriptionExpiry } from "@/lib/subscription";
 
+const MAPUTO_UTC_OFFSET_HOURS = 2;
+const DAY_IN_MILLISECONDS = 86_400_000;
+
+function getMaputoDateParts(date: Date) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Africa/Maputo",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(date);
+
+  return {
+    year: Number(parts.find((part) => part.type === "year")?.value),
+    month: Number(parts.find((part) => part.type === "month")?.value),
+    day: Number(parts.find((part) => part.type === "day")?.value),
+  };
+}
+
+function getNextBillingDateAfter(dueDate: Date, billingDay: number) {
+  const localDate = getMaputoDateParts(dueDate);
+  const monthOffset = billingDay > localDate.day ? 0 : 1;
+  return new Date(
+    Date.UTC(
+      localDate.year,
+      localDate.month - 1 + monthOffset,
+      billingDay,
+      -MAPUTO_UTC_OFFSET_HOURS,
+    ),
+  );
+}
+
 function isAuthorized(request: Request, secret: string) {
   const authorization = request.headers.get("authorization");
   const token = authorization?.replace(/^Bearer\s+/i, "");
@@ -31,6 +62,8 @@ export async function GET(request: Request) {
       id: true,
       cutNoticeMinOverdueDays: true,
       cutNoticeMinimumDebt: true,
+      cutOrderDelayDays: true,
+      billingDay: true,
       trialEndsAt: true,
       paidUntil: true,
     },
@@ -40,7 +73,12 @@ export async function GET(request: Request) {
     return !expiresAt || expiresAt.getTime() > now.getTime();
   });
 
-  const results = { noticesCreated: 0, noticesResolved: 0, failures: 0 };
+  const results = {
+    noticesCreated: 0,
+    noticesResolved: 0,
+    cutOrdersCreated: 0,
+    failures: 0,
+  };
   const activeStatuses = ["PENDING", "DELIVERED"] as const;
 
   for (const company of activeCompanies) {
@@ -65,6 +103,7 @@ export async function GET(request: Request) {
             select: {
               id: true,
               dueDate: true,
+              meterId: true,
               totalAmount: true,
               lateFeeAmount: true,
               payments: { select: { amount: true } },
@@ -74,8 +113,8 @@ export async function GET(request: Request) {
       });
 
       const processedClientIds = new Set<string>();
-      const minimumDays = company.cutNoticeMinOverdueDays ?? 1;
-      const minimumDebt = company.cutNoticeMinimumDebt
+      const minimumDays = company.cutNoticeMinOverdueDays;
+      const minimumDebt = company.cutNoticeMinimumDebt !== null
         ? Number(company.cutNoticeMinimumDebt)
         : null;
 
@@ -130,13 +169,31 @@ export async function GET(request: Request) {
         ).invoice;
         const overdueDays = Math.max(
           0,
-          Math.floor((now.getTime() - oldestInvoice.dueDate.getTime()) / 86_400_000)
+          Math.floor((now.getTime() - oldestInvoice.dueDate.getTime()) / DAY_IN_MILLISECONDS)
         );
-        const qualifies =
-          overdueDays >= minimumDays &&
-          (minimumDebt === null || outstandingDebt >= minimumDebt);
-
-        if (!qualifies) {
+        const noticeEligibleInvoice = unpaidInvoices
+          .map(({ invoice }) => ({
+            invoice,
+            noticeStartDate: getNextBillingDateAfter(
+              invoice.dueDate,
+              company.billingDay,
+            ),
+          }))
+          .filter(
+            ({ noticeStartDate }) =>
+              Math.floor(
+                (now.getTime() - noticeStartDate.getTime()) /
+                  DAY_IN_MILLISECONDS,
+              ) >= minimumDays,
+          )
+          .sort(
+            (left, right) =>
+              left.noticeStartDate.getTime() - right.noticeStartDate.getTime(),
+          )[0];
+        if (
+          !noticeEligibleInvoice ||
+          (minimumDebt !== null && outstandingDebt < minimumDebt)
+        ) {
           if (existingNotice) {
             const resolved = await prisma.cutNotice.updateMany({
               where: {
@@ -158,7 +215,7 @@ export async function GET(request: Request) {
             data: {
               companyId: company.id,
               clientId: client.id,
-              cycleKey: oldestInvoice.id,
+              cycleKey: noticeEligibleInvoice.invoice.id,
               debtAmount: new Prisma.Decimal(outstandingDebt).toDecimalPlaces(2),
               overdueInvoiceCount: unpaidInvoices.length,
               overdueDays,
@@ -192,6 +249,105 @@ export async function GET(request: Request) {
           data: { status: "RESOLVED", resolvedAt: now },
         });
         results.noticesResolved += resolved.count;
+      }
+
+      const orderEligibleAt = new Date(
+        now.getTime() - company.cutOrderDelayDays * DAY_IN_MILLISECONDS,
+      );
+      const deliveredNotices = await prisma.cutNotice.findMany({
+        where: {
+          companyId: company.id,
+          source: "AUTOMATIC",
+          status: "DELIVERED",
+          deliveredAt: { lte: orderEligibleAt },
+        },
+        select: { id: true, clientId: true },
+      });
+
+      for (const notice of deliveredNotices) {
+        const unpaidInvoices = await prisma.invoice.findMany({
+          where: {
+            companyId: company.id,
+            contract: { is: { clientId: notice.clientId } },
+            status: { in: ["PENDING", "OVERDUE"] },
+            dueDate: { lt: now },
+          },
+          select: {
+            meterId: true,
+            totalAmount: true,
+            lateFeeAmount: true,
+            payments: { select: { amount: true } },
+          },
+        });
+        const meterIds = [
+          ...new Set(
+            unpaidInvoices
+              .filter((invoice) => {
+                const paid = invoice.payments.reduce(
+                  (sum, payment) => sum + Number(payment.amount),
+                  0,
+                );
+                return (
+                  Number(invoice.totalAmount) +
+                    Number(invoice.lateFeeAmount) -
+                    paid >
+                  0
+                );
+              })
+              .map((invoice) => invoice.meterId),
+          ),
+        ];
+        if (meterIds.length === 0) continue;
+
+        const activeMeters = await prisma.meter.findMany({
+          where: {
+            id: { in: meterIds },
+            companyId: company.id,
+            status: "ACTIVE",
+            isCurrentMeter: true,
+          },
+          select: { id: true },
+        });
+
+        for (const meter of activeMeters) {
+          try {
+            const created = await prisma.$transaction(async (transaction) => {
+              const existingOrder = await transaction.cutOrder.findFirst({
+                where: {
+                  companyId: company.id,
+                  meterId: meter.id,
+                  OR: [
+                    { cycleKey: `AUTOMATIC:${notice.id}:${meter.id}` },
+                    { status: "PENDING" },
+                  ],
+                },
+                select: { id: true },
+              });
+              if (existingOrder) return false;
+
+              await transaction.cutOrder.create({
+                data: {
+                  companyId: company.id,
+                  clientId: notice.clientId,
+                  meterId: meter.id,
+                  cycleKey: `AUTOMATIC:${notice.id}:${meter.id}`,
+                  message:
+                    "Ordem de corte automática: a dívida continua por pagar após o prazo do aviso.",
+                },
+              });
+              return true;
+            });
+            if (created) results.cutOrdersCreated += 1;
+          } catch (error) {
+            if (
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === "P2002"
+            ) {
+              continue;
+            }
+            throw error;
+          }
+        }
       }
     } catch (error) {
       console.error(`Failed to generate cut notices for company ${company.id}:`, error);

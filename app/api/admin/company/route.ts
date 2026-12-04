@@ -92,6 +92,10 @@ export async function PUT(request: Request) {
         logo: true,
         billingDueDay: true,
         billingDueNextMonth: true,
+        cutNoticeMinOverdueDays: true,
+        cutNoticeMinimumDebt: true,
+        cutNoticeSettingsCompletedAt: true,
+        cutOrderDelayDays: true,
       },
     })
     const hasInvalidCurrentContact = Boolean(
@@ -234,6 +238,24 @@ export async function PUT(request: Request) {
       body.billingDueNextMonth === undefined
         ? currentCompany?.billingDueNextMonth ?? false
         : body.billingDueNextMonth
+    const cutNoticeMinOverdueDays =
+      body.cutNoticeMinOverdueDays === undefined
+        ? currentCompany?.cutNoticeMinOverdueDays ?? 60
+        : Number(body.cutNoticeMinOverdueDays)
+    const cutNoticeMinimumDebtValue =
+      body.cutNoticeMinimumDebt === undefined
+        ? currentCompany?.cutNoticeMinimumDebt
+        : body.cutNoticeMinimumDebt
+    const cutNoticeMinimumDebt =
+      cutNoticeMinimumDebtValue === null ||
+      cutNoticeMinimumDebtValue === undefined ||
+      cutNoticeMinimumDebtValue === ""
+        ? null
+        : Number(cutNoticeMinimumDebtValue)
+    const cutOrderDelayDays =
+      body.cutOrderDelayDays === undefined
+        ? currentCompany?.cutOrderDelayDays ?? 30
+        : Number(body.cutOrderDelayDays)
     const estimatedInvoiceSampleSize = Number(body.estimatedInvoiceSampleSize)
     const lateFeePercentage = Number(body.lateFeePercentage)
     if (
@@ -246,6 +268,15 @@ export async function PUT(request: Request) {
           billingDueDay > 28 ||
           billingDueDay === billingDay)) ||
       typeof billingDueNextMonth !== "boolean" ||
+      !Number.isInteger(cutNoticeMinOverdueDays) ||
+      cutNoticeMinOverdueDays < 1 ||
+      cutNoticeMinOverdueDays > 365 ||
+      (cutNoticeMinimumDebt !== null &&
+        (!Number.isFinite(cutNoticeMinimumDebt) ||
+          cutNoticeMinimumDebt < 0)) ||
+      !Number.isInteger(cutOrderDelayDays) ||
+      cutOrderDelayDays < 1 ||
+      cutOrderDelayDays > 365 ||
       typeof body.enableEstimatedInvoices !== "boolean" ||
       ![3, 4].includes(estimatedInvoiceSampleSize) ||
       !Number.isFinite(lateFeePercentage) ||
@@ -281,6 +312,13 @@ export async function PUT(request: Request) {
           billingDueDay !== null &&
           billingDueDay > billingDay &&
           billingDueNextMonth === true,
+        cutNoticeMinOverdueDays,
+        cutNoticeMinimumDebt:
+          cutNoticeMinimumDebt === null
+            ? null
+            : new Decimal(cutNoticeMinimumDebt),
+        cutNoticeSettingsCompletedAt: new Date(),
+        cutOrderDelayDays,
         estimatedInvoiceSampleSize,
         lateFeePercentage: new Decimal(lateFeePercentage),
         acceptCash: body.acceptCash,

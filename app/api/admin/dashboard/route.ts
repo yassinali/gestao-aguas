@@ -239,7 +239,11 @@ export async function GET(request: Request) {
       getStatusCount(noticeStatuses, "DELIVERED");
     const cutOrders = orders.map(({ cycleKey, ...order }) => ({
       ...order,
-      source: cycleKey.startsWith("MANUAL:") ? "MANUAL" : "EXCEL_IMPORT",
+      source: cycleKey.startsWith("AUTOMATIC:")
+        ? "AUTOMATIC"
+        : cycleKey.startsWith("MANUAL:")
+          ? "MANUAL"
+          : "EXCEL_IMPORT",
     }));
 
     return NextResponse.json({

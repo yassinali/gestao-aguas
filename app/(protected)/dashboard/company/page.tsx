@@ -42,6 +42,9 @@ interface CompanySettings {
   billingDueNextMonth: boolean;
   estimatedInvoiceSampleSize: number;
   lateFeePercentage: number;
+  cutNoticeMinOverdueDays: number;
+  cutNoticeMinimumDebt: number | null;
+  cutOrderDelayDays: number;
   acceptCash: boolean;
   acceptCard: boolean;
   acceptBankTransfer: boolean;
@@ -77,8 +80,19 @@ export default function CompanyPage() {
         }
         const text = await response.text();
         const data = JSON.parse(text);
-        setSettings(data.company);
-        setOriginalSettings(data.company);
+        const companySettings = {
+          ...data.company,
+          cutNoticeMinOverdueDays:
+            data.company.cutNoticeMinOverdueDays ?? 60,
+          cutNoticeMinimumDebt:
+            data.company.cutNoticeMinimumDebt === null ||
+            data.company.cutNoticeMinimumDebt === undefined
+              ? null
+              : Number(data.company.cutNoticeMinimumDebt),
+          cutOrderDelayDays: data.company.cutOrderDelayDays ?? 30,
+        };
+        setSettings(companySettings);
+        setOriginalSettings(companySettings);
       } catch (error) {
         toast("Falha ao carregar definições da empresa");
       } finally {
@@ -242,6 +256,20 @@ export default function CompanyPage() {
         settings.billingDueDay === settings.billingDay)
     ) {
       toast.error("A data limite deve ser um dia entre 1 e 28, diferente do início.");
+      return;
+    }
+    if (
+      !Number.isInteger(settings.cutNoticeMinOverdueDays) ||
+      settings.cutNoticeMinOverdueDays < 1 ||
+      settings.cutNoticeMinOverdueDays > 365 ||
+      !Number.isInteger(settings.cutOrderDelayDays) ||
+      settings.cutOrderDelayDays < 1 ||
+      settings.cutOrderDelayDays > 365 ||
+      (settings.cutNoticeMinimumDebt !== null &&
+        (!Number.isFinite(settings.cutNoticeMinimumDebt) ||
+          settings.cutNoticeMinimumDebt < 0))
+    ) {
+      toast.error("Verifique os critérios de avisos e ordens de corte.");
       return;
     }
 
@@ -873,6 +901,88 @@ export default function CompanyPage() {
                   Aplicada uma única vez ao saldo em aberto depois da data de
                   vencimento. Use 0 para desativar.
                 </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Avisos de pagamento e ordens de corte</CardTitle>
+              <CardDescription>
+                Os avisos contam a partir da próxima emissão mensal após o
+                vencimento. A ordem de corte só é criada se a dívida, incluindo
+                multas, continuar por pagar após a entrega do aviso.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="cutNoticeMinOverdueDays">
+                  Dias após a próxima factura mensal para emitir o aviso
+                </Label>
+                <Input
+                  id="cutNoticeMinOverdueDays"
+                  type="number"
+                  min="1"
+                  max="365"
+                  step="1"
+                  value={settings.cutNoticeMinOverdueDays}
+                  onChange={(event) =>
+                    handleSettingsChange({
+                      ...settings,
+                      cutNoticeMinOverdueDays:
+                        Number.parseInt(event.target.value, 10) || 1,
+                    })
+                  }
+                />
+                <p className="mt-1 text-xs text-neutral-medium">
+                  Conta a partir da data mensal seguinte ao vencimento. Padrão:
+                  60 dias.
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="cutOrderDelayDays">
+                  Dias após a entrega do aviso para emitir a ordem de corte
+                </Label>
+                <Input
+                  id="cutOrderDelayDays"
+                  type="number"
+                  min="1"
+                  max="365"
+                  step="1"
+                  value={settings.cutOrderDelayDays}
+                  onChange={(event) =>
+                    handleSettingsChange({
+                      ...settings,
+                      cutOrderDelayDays:
+                        Number.parseInt(event.target.value, 10) || 1,
+                    })
+                  }
+                />
+                <p className="mt-1 text-xs text-neutral-medium">
+                  Por padrão, a ordem é emitida 30 dias após a entrega do aviso.
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <Label htmlFor="cutNoticeMinimumDebt">
+                  Dívida mínima para emitir avisos (MT, opcional)
+                </Label>
+                <Input
+                  id="cutNoticeMinimumDebt"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Sem limite mínimo"
+                  value={settings.cutNoticeMinimumDebt ?? ""}
+                  onChange={(event) =>
+                    handleSettingsChange({
+                      ...settings,
+                      cutNoticeMinimumDebt:
+                        event.target.value === ""
+                          ? null
+                          : Number.parseFloat(event.target.value),
+                    })
+                  }
+                />
               </div>
             </CardContent>
           </Card>

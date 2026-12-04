@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useSessionData } from "@/lib/hooks/useSessionData";
-import { isSuperAdminEmail } from "@/lib/super-admin";
 import { addLogoToPdf, prepareLogoForPdf } from "@/lib/pdf-logo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -42,9 +41,7 @@ import {
   Loader2,
   Plus,
   Printer,
-  Save,
   Scissors,
-  Settings2,
   XCircle,
 } from "lucide-react";
 
@@ -96,7 +93,7 @@ type CutOrder = {
   id: string;
   message: string;
   status: "PENDING" | "COMPLETED" | "CANCELED";
-  source: "EXCEL_IMPORT" | "MANUAL";
+  source: "AUTOMATIC" | "EXCEL_IMPORT" | "MANUAL";
   createdAt: string;
   cancellationNote: string | null;
   canceledAt: string | null;
@@ -130,12 +127,6 @@ function getActiveCurrentMeters(client: CutOperationClient) {
     ),
   );
 }
-
-type NoticeSettings = {
-  minimumOverdueDays: number | null;
-  minimumDebt: number | null;
-  configuredAt: string | null;
-};
 
 const REPORTS: Record<Exclude<ReportType, "notices" | "cutOrders">, {
   title: string;
@@ -383,8 +374,6 @@ function csvEscape(value: string) {
 export default function ReportsPage() {
   const { data: session } = useSessionData();
   const userId = session?.user?.id;
-  const isAdmin =
-    session?.user.role === "ADMIN" || isSuperAdminEmail(session?.user.email);
   const [activeReport, setActiveReport] = useState<ReportType>("debtors");
   const [dateRange, setDateRange] = useState(defaultReportDateRange);
   const [appliedDateRange, setAppliedDateRange] = useState(defaultReportDateRange);
@@ -409,11 +398,6 @@ export default function ReportsPage() {
   const [summary, setSummary] = useState({ count: 0, total: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [settings, setSettings] = useState<NoticeSettings | null>(null);
-  const [minimumDays, setMinimumDays] = useState("1");
-  const [minimumDebt, setMinimumDebt] = useState("");
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [busyNoticeId, setBusyNoticeId] = useState<string | null>(null);
   const [cutConfirmationNotice, setCutConfirmationNotice] =
     useState<CutNotice | null>(null);
@@ -459,34 +443,6 @@ export default function ReportsPage() {
     );
     setIsUrlInitialized(true);
   }, []);
-
-  useEffect(() => {
-    if (!userId) return;
-    let active = true;
-
-    fetch("/api/admin/reports/settings")
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Falha ao carregar configuração.");
-        if (!active) return;
-        const loaded = result.settings as NoticeSettings;
-        setSettings(loaded);
-        if (loaded.minimumOverdueDays !== null) {
-          setMinimumDays(String(loaded.minimumOverdueDays));
-        }
-        setMinimumDebt(
-          loaded.minimumDebt === null ? "" : String(loaded.minimumDebt)
-        );
-        setIsSettingsOpen(!loaded.configuredAt && Boolean(isAdmin));
-      })
-      .catch((loadError: Error) => {
-        if (active) setError(loadError.message);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [userId, isAdmin]);
 
   useEffect(() => {
     if (!isUrlInitialized || !userId) return;
@@ -759,35 +715,6 @@ export default function ReportsPage() {
   const selectedCutOperationMeters = selectedCutOperationClient
     ? getActiveCurrentMeters(selectedCutOperationClient)
     : [];
-
-  async function saveNoticeSettings(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setIsSavingSettings(true);
-    try {
-      const response = await fetch("/api/admin/reports/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          minimumOverdueDays: minimumDays,
-          minimumDebt: minimumDebt.trim() === "" ? null : minimumDebt,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível guardar a configuração.");
-      setSettings(result.settings);
-      setMinimumDays(String(result.settings.minimumOverdueDays));
-      setMinimumDebt(
-        result.settings.minimumDebt === null ? "" : String(result.settings.minimumDebt)
-      );
-      setIsSettingsOpen(false);
-      toast.success("Critérios dos avisos guardados.");
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Não foi possível guardar a configuração.");
-    } finally {
-      setIsSavingSettings(false);
-    }
-  }
 
   function exportCsv() {
     if (!report) return;
@@ -1504,73 +1431,25 @@ export default function ReportsPage() {
         )}
       </div>
 
-      {isAdmin && settings && (isSettingsOpen ? (
+      {activeReport === "notices" && (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings2 className="h-5 w-5" />Configurar avisos de corte
-            </CardTitle>
+            <CardTitle>Critérios de avisos e ordens de corte</CardTitle>
             <CardDescription>
-              Defina quando criar avisos automaticamente. O aviso é revisto e entregue pela equipa; o sistema nunca desliga o contador.
+              Os prazos e o valor mínimo para avisos são configurados nas
+              definições da empresa. Os avisos continuam a ser entregues pela
+              equipa e as ordens não desligam o contador automaticamente.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={saveNoticeSettings} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-              <div className="space-y-2">
-                <Label htmlFor="minimum-overdue-days">Dias mínimos em atraso</Label>
-                <Input
-                  id="minimum-overdue-days"
-                  type="number"
-                  min="1"
-                  max="365"
-                  required
-                  value={minimumDays}
-                  onChange={(event) => setMinimumDays(event.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="minimum-debt">Dívida mínima (MT), opcional</Label>
-                <Input
-                  id="minimum-debt"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Sem limite mínimo"
-                  value={minimumDebt}
-                  onChange={(event) => setMinimumDebt(event.target.value)}
-                />
-              </div>
-              <Button type="submit" disabled={isSavingSettings}>
-                {isSavingSettings ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                Guardar critérios
-              </Button>
-            </form>
-            <p className="mt-3 text-xs text-neutral-medium">
-              Se a dívida mínima ficar vazia, os avisos serão gerados apenas com base nos dias em atraso.
-            </p>
+            <a
+              href="/dashboard/company"
+              className="text-sm font-medium text-primary underline"
+            >
+              Abrir definições da empresa
+            </a>
           </CardContent>
         </Card>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-4">
-          <p className="text-sm text-neutral-medium">
-            Avisos após {settings.minimumOverdueDays} dia(s) em atraso
-            {settings.minimumDebt !== null
-              ? ` e dívida de pelo menos ${settings.minimumDebt.toLocaleString("pt-MZ")} MT`
-              : " (sem limite mínimo de dívida)"}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => setIsSettingsOpen(true)}>
-            <Settings2 className="mr-2 h-4 w-4" />Editar critérios
-          </Button>
-        </div>
-      ))}
-
-      {!isAdmin && settings && !settings.configuredAt && (
-        <Alert>
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>
-            Os avisos automáticos ainda não foram configurados por um administrador.
-          </AlertDescription>
-        </Alert>
       )}
 
       {error && (
@@ -1815,8 +1694,14 @@ export default function ReportsPage() {
                         <TableCell>{order.meter.meterNumber}</TableCell>
                         <TableCell className="min-w-56">{order.message}</TableCell>
                         <TableCell>
-                          <Badge variant={order.source === "MANUAL" ? "secondary" : "outline"}>
-                            {order.source === "MANUAL" ? "Manual" : "Excel"}
+                          <Badge
+                            variant={order.source === "MANUAL" ? "secondary" : "outline"}
+                          >
+                            {order.source === "AUTOMATIC"
+                              ? "Automática"
+                              : order.source === "MANUAL"
+                                ? "Manual"
+                                : "Excel"}
                           </Badge>
                         </TableCell>
                         <TableCell>
