@@ -26,6 +26,10 @@ type ReferralDashboard = {
   referralCount: number;
   qualifiedReferralCount: number;
   planPriceMzn: number;
+  signupPlanPriceMzn: number;
+  signupPromoPriceMzn: number | null;
+  signupPromoRegistrationsRemaining: number;
+  signupPromoEndsAt: string | null;
   discountPercentage: number;
   discountAmountMzn: number;
   discountedPriceMzn: number;
@@ -176,7 +180,13 @@ export default function ReferralsPage() {
       "✅ Emissão e acompanhamento de facturas e pagamentos.",
       "✅ Sem pagamento imediato durante o teste.",
       "",
-      `Depois do teste, o plano custa ${dashboard.planPriceMzn} MT por ${dashboard.planDurationDays} dias. Pagamento por e-Mola (872366292) ou M-Pesa (845374723); envie o comprovativo para o WhatsApp 872366292.`,
+      `Depois do teste, o plano custa ${dashboard.signupPlanPriceMzn} MT por ${dashboard.planDurationDays} dias.`,
+      ...(dashboard.signupPromoPriceMzn !== null
+        ? [
+            `Actualmente restam ${dashboard.signupPromoRegistrationsRemaining} preços promocionais de ${dashboard.signupPromoPriceMzn} MT, até ${dashboard.signupPromoEndsAt ? new Date(dashboard.signupPromoEndsAt).toLocaleDateString("pt-MZ", { timeZone: "Africa/Maputo" }) : "ao fim do período definido"}.`,
+          ]
+        : []),
+      "Pagamento por e-Mola (872366292) ou M-Pesa (845374723); envie o comprovativo para o WhatsApp 872366292.",
       "",
       `A empresa que partilhou o convite pode receber ${dashboard.discountPerPaidCompanyPercentage}% de desconto por cada empresa indicada que confirme o primeiro plano normal, até ${dashboard.maxDiscountPercentage}%. Este desconto pertence a quem indicou; não é aplicado automaticamente à nova empresa.`,
       "",

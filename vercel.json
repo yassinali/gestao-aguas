@@ -10,6 +10,10 @@
       "schedule": "0 22 * * *"
     },
     {
+      "path": "/api/cron/plan-pricing",
+      "schedule": "0 22 * * *"
+    },
+    {
       "path": "/api/cron/ticket-image-cleanup",
       "schedule": "0 23 * * *"
     }

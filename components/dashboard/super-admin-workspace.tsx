@@ -60,6 +60,7 @@ export function SuperAdminWorkspace({ children }: { children: ReactNode }) {
     pathname.startsWith("/dashboard/tickets") ||
     pathname.startsWith("/dashboard/ticket-management") ||
     pathname.startsWith("/dashboard/companies") ||
+    pathname.startsWith("/dashboard/pricing") ||
     pathname.startsWith("/dashboard/marketing") ||
     pathname.startsWith("/dashboard/auth-settings");
 

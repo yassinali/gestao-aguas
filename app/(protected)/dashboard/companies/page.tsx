@@ -42,6 +42,7 @@ type Company = {
   phone: string;
   createdAt: string;
   paidUntil: string | null;
+  planPriceMzn: number;
   planExpiresAt: string | null;
   active: boolean;
   trialEndsAt?: string | null;
@@ -287,8 +288,8 @@ export default function CompaniesPage() {
                           <span className="text-xs text-neutral-400">Sem acessos registados</span>
                         )}
                       </TableCell>
-                      <TableCell>
-                        {company.active ? (
+                      <TableCell className="space-y-2">
+                            {company.active ? (
                           <Badge className="whitespace-nowrap border-emerald-200 bg-emerald-100 text-xs text-emerald-800 hover:bg-emerald-100">
                             <CheckCircle2 className="mr-1 h-3 w-3" />
                             {isTrial(company) ? "Período de teste" : "Activo"}
@@ -302,6 +303,9 @@ export default function CompaniesPage() {
                             Expirado
                           </Badge>
                         )}
+                        <p className="text-xs text-neutral-500">
+                          {new Intl.NumberFormat("pt-MZ").format(company.planPriceMzn)} MT / 30 dias
+                        </p>
                       </TableCell>
                       <TableCell className="text-xs text-neutral-600">
                         {company.planExpiresAt
@@ -392,7 +396,7 @@ export default function CompaniesPage() {
             </DialogTitle>
             <DialogDescription>
               {selectedCompany
-                ? `Confirma que recebeu o pagamento referente à empresa ${selectedCompany.name} (${selectedCompany.email}) para adicionar ${planDurationDays} dias de acesso?`
+                ? `Confirma que recebeu ${new Intl.NumberFormat("pt-MZ").format(selectedCompany.planPriceMzn)} MT da empresa ${selectedCompany.name} (${selectedCompany.email}) para adicionar ${planDurationDays} dias de acesso?`
                 : ""}
             </DialogDescription>
           </DialogHeader>

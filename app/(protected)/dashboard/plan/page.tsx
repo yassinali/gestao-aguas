@@ -66,7 +66,7 @@ export default function PlanPage() {
   const progressPercentage =
     daysLeft !== null ? Math.min(100, Math.max(5, Math.round((daysLeft / totalCycleDays) * 100))) : 100;
 
-  const payableAmount = plan?.discountedPriceMzn ?? plan?.planPriceMzn ?? 600;
+  const payableAmount = plan?.discountedPriceMzn ?? plan?.planPriceMzn ?? 0;
   const hasDiscount = Boolean(plan?.discountPercentage && plan.discountPercentage > 0);
   const discountMessage = hasDiscount
     ? ` Desconto de ${plan?.discountPercentage}% já aplicado.`

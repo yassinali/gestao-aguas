@@ -61,6 +61,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
     if (isSuperAdmin) {
       return [
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
+        { href: "/dashboard/pricing", label: "Preços dos planos", icon: CreditCard },
         { href: "/dashboard/marketing", label: "Email marketing", icon: Mail },
         { href: "/dashboard/auth-settings", label: "Segurança e OTP", icon: ShieldCheck },
         { href: "/dashboard/ticket-management", label: "Gestão de tickets", icon: LifeBuoy },

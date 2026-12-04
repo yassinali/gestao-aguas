@@ -6,6 +6,40 @@ generator client {
   binaryTargets = ["native", "rhel-openssl-3.0.x", "linux-musl", "linux-musl-openssl-3.0.x"]
 }
 
+model PlatformPlanSettings {
+  id                         String   @id @default("global")
+  planPriceMzn               Decimal  @default(600) @db.Decimal(12, 2)
+  promoEnabled               Boolean  @default(false)
+  promoPriceMzn              Decimal? @db.Decimal(12, 2)
+  promoStartsAt              DateTime?
+  promoEndsAt                DateTime?
+  promoMaxRegistrations      Int?
+  promoRegistrationsClaimed  Int      @default(0)
+  updatedAt                  DateTime @updatedAt
+}
+
+enum PlanPriceChangeTargetMode {
+  ALL
+  SELECTED
+}
+
+model ScheduledPlanPriceChange {
+  id                     String                  @id @default(cuid())
+  newPriceMzn            Decimal                 @db.Decimal(12, 2)
+  effectiveAt            DateTime
+  targetMode             PlanPriceChangeTargetMode
+  targetCompanyIds       Json?
+  emailSubject           String
+  emailBody              String                  @db.Text
+  emailsSent             Int                     @default(0)
+  emailsSentCompanyIds   Json                    @default("[]")
+  notificationSentAt     DateTime?
+  appliedAt              DateTime?
+  createdAt              DateTime                @default(now())
+
+  @@index([effectiveAt, notificationSentAt, appliedAt])
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
@@ -125,6 +159,7 @@ model Company {
 
   trialEndsAt DateTime?
   paidUntil   DateTime?
+  planPriceMzn Decimal @default(600) @db.Decimal(12, 2)
 
   referralCode        String    @unique
   referredByCompanyId String?

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { MAX_REFERRAL_DISCOUNT_PERCENTAGE, REFERRAL_DISCOUNT_PER_PAID_COMPANY } from "@/lib/referrals";
-import { PLAN_DURATION_DAYS, PLAN_PRICE_MZN, TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import { PLAN_DURATION_DAYS, TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import { getSignupPlanPricing } from "@/lib/plan-pricing";
 
 type ReferralPageProps = {
   params: Promise<{ code: string }>;
@@ -74,6 +75,7 @@ export default async function ReferralLandingPage({ params }: ReferralPageProps)
 
   if (!referringCompany) notFound();
 
+  const pricing = await getSignupPlanPricing();
   const signUpUrl = `/auth/sign-up?ref=${encodeURIComponent(referralCode)}`;
 
   return (
@@ -139,7 +141,9 @@ export default async function ReferralLandingPage({ params }: ReferralPageProps)
           <CardHeader>
             <CardTitle>Depois do período de teste</CardTitle>
             <CardDescription>
-              O plano normal custa {PLAN_PRICE_MZN} MT por {PLAN_DURATION_DAYS} dias.
+              O plano custa {pricing.planPriceMzn} MT por {PLAN_DURATION_DAYS} dias.
+              {pricing.promoPriceMzn !== null &&
+                ` Restam ${pricing.promoRegistrationsRemaining} preços promocionais de ${pricing.promoPriceMzn} MT até ${new Date(pricing.promoEndsAt!).toLocaleDateString("pt-MZ", { timeZone: "Africa/Maputo" })}.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm text-neutral-medium">

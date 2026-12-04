@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import { claimSignupPlanPrice } from "@/lib/plan-pricing";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import {
   DUPLICATE_COMPANY_EMAIL_ERROR,
@@ -379,10 +380,12 @@ export async function POST(request: Request) {
     trialEndsAt.setDate(trialEndsAt.getDate() + TRIAL_DURATION_DAYS);
 
     const company = await prisma.$transaction(async (transaction) => {
+      const planPriceMzn = await claimSignupPlanPrice(transaction, new Date());
       const newCompany = await transaction.company.create({
         data: {
           ...generalData,
           trialEndsAt,
+          planPriceMzn,
           referralCode: generateReferralCode(),
           ...(referringCompany
             ? { referredByCompanyId: referringCompany.id }

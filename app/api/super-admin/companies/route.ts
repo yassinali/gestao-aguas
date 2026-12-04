@@ -45,6 +45,7 @@ export async function GET(request: Request) {
       createdAt: true,
       trialEndsAt: true,
       paidUntil: true,
+      planPriceMzn: true,
       users: {
         select: {
           name: true,
@@ -77,6 +78,7 @@ export async function GET(request: Request) {
 
         return {
           ...company,
+          planPriceMzn: Number(company.planPriceMzn),
           active: !planExpiresAt || planExpiresAt.getTime() > now,
           planExpiresAt,
           lastAccessAt: lastAccess?.at ?? null,

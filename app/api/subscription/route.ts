@@ -2,7 +2,6 @@ import { auth } from "@/lib/auth";
 import {
   getSubscriptionStatus,
   PLAN_DURATION_DAYS,
-  PLAN_PRICE_MZN,
   TRIAL_DURATION_DAYS,
 } from "@/lib/subscription";
 import { getReferralBenefits } from "@/lib/referrals";
@@ -10,6 +9,7 @@ import { NextResponse } from "next/server";
 import { getRequestCompanyId } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
+import { getPlanPricingSettings } from "@/lib/plan-pricing";
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -26,13 +26,17 @@ export async function GET(request: Request) {
     (session.user.role === "ADMIN" || isSuperAdmin) && companyId
       ? await getReferralBenefits(companyId)
       : null;
+  const defaultPricing =
+    status.planPriceMzn === null || status.planPriceMzn === undefined
+      ? Number((await getPlanPricingSettings()).planPriceMzn)
+      : status.planPriceMzn;
 
   return NextResponse.json({
     ...status,
     ...contactCompliance,
     trialDurationDays: TRIAL_DURATION_DAYS,
     planDurationDays: PLAN_DURATION_DAYS,
-    planPriceMzn: PLAN_PRICE_MZN,
+    planPriceMzn: defaultPricing,
     ...(referralBenefits ?? {}),
   });
 }
