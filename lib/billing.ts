@@ -1,5 +1,62 @@
 import { Prisma } from "@prisma/client"
 
+const MAPUTO_TIME_ZONE = "Africa/Maputo"
+const MAPUTO_UTC_OFFSET_HOURS = 2
+const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000
+
+interface BillingDueSettings {
+  billingDay: number
+  billingDueDay: number | null
+  billingDueNextMonth: boolean
+}
+
+function getMaputoDateParts(date: Date) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: MAPUTO_TIME_ZONE,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(date)
+
+  return {
+    year: Number(parts.find((part) => part.type === "year")?.value),
+    month: Number(parts.find((part) => part.type === "month")?.value),
+    day: Number(parts.find((part) => part.type === "day")?.value),
+  }
+}
+
+export function getInvoiceDueDate(
+  settings: BillingDueSettings,
+  issuedAt: Date,
+  fallbackDays: number,
+) {
+  if (settings.billingDueDay === null) {
+    return new Date(issuedAt.getTime() + fallbackDays * DAY_IN_MILLISECONDS)
+  }
+
+  const localDate = getMaputoDateParts(issuedAt)
+  const dueDay = settings.billingDueDay
+  const dueIsNextMonth =
+    dueDay < settings.billingDay ||
+    (dueDay > settings.billingDay && settings.billingDueNextMonth)
+  const dueMonthOffset = dueIsNextMonth
+    ? dueDay < settings.billingDay
+      ? Number(localDate.day > dueDay)
+      : Number(localDate.day >= settings.billingDay)
+    : Number(localDate.day > dueDay)
+  const monthIndex =
+    localDate.year * 12 +
+    (localDate.month - 1) +
+    dueMonthOffset
+  const year = Math.floor(monthIndex / 12)
+  const month = (monthIndex % 12) + 1
+  const nextDayMidnight = new Date(
+    Date.UTC(year, month - 1, dueDay + 1, -MAPUTO_UTC_OFFSET_HOURS),
+  )
+
+  return new Date(nextDayMidnight.getTime() - 1)
+}
+
 export function invoiceTotalWithLateFee(
   invoice: {
     totalAmount: Prisma.Decimal

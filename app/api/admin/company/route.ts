@@ -90,6 +90,8 @@ export async function PUT(request: Request) {
         bankName: true,
         bankAccount: true,
         logo: true,
+        billingDueDay: true,
+        billingDueNextMonth: true,
       },
     })
     const hasInvalidCurrentContact = Boolean(
@@ -222,12 +224,28 @@ export async function PUT(request: Request) {
     }
 
     const billingDay = Number(body.billingDay)
+    const billingDueDay =
+      body.billingDueDay === undefined
+        ? currentCompany?.billingDueDay ?? null
+        : body.billingDueDay === null
+          ? null
+          : Number(body.billingDueDay)
+    const billingDueNextMonth =
+      body.billingDueNextMonth === undefined
+        ? currentCompany?.billingDueNextMonth ?? false
+        : body.billingDueNextMonth
     const estimatedInvoiceSampleSize = Number(body.estimatedInvoiceSampleSize)
     const lateFeePercentage = Number(body.lateFeePercentage)
     if (
       !Number.isInteger(billingDay) ||
       billingDay < 1 ||
       billingDay > 28 ||
+      (billingDueDay !== null &&
+        (!Number.isInteger(billingDueDay) ||
+          billingDueDay < 1 ||
+          billingDueDay > 28 ||
+          billingDueDay === billingDay)) ||
+      typeof billingDueNextMonth !== "boolean" ||
       typeof body.enableEstimatedInvoices !== "boolean" ||
       ![3, 4].includes(estimatedInvoiceSampleSize) ||
       !Number.isFinite(lateFeePercentage) ||
@@ -258,6 +276,11 @@ export async function PUT(request: Request) {
         pricePerCubicMeter: new Decimal(body.pricePerCubicMeter),
         enableEstimatedInvoices: body.enableEstimatedInvoices === true,
         billingDay,
+        billingDueDay,
+        billingDueNextMonth:
+          billingDueDay !== null &&
+          billingDueDay > billingDay &&
+          billingDueNextMonth === true,
         estimatedInvoiceSampleSize,
         lateFeePercentage: new Decimal(lateFeePercentage),
         acceptCash: body.acceptCash,

@@ -7,6 +7,7 @@ import { getCurrentMaputoMonth, getMaputoMonthRange } from "@/lib/maputo-month";
 import { nextInvoiceNumber } from "@/lib/invoice-number";
 import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation";
 import { prisma } from "@/lib/prisma";
+import { getInvoiceDueDate } from "@/lib/billing";
 import { subscriptionWriteGuard } from "@/lib/subscription";
 
 export const runtime = "nodejs";
@@ -23,6 +24,9 @@ async function getMonthlyCandidates(companyId: string, month: string) {
         minimumCubicMeters: true,
         pricePerCubicMeter: true,
         estimatedInvoiceSampleSize: true,
+        billingDay: true,
+        billingDueDay: true,
+        billingDueNextMonth: true,
       },
     }),
     prisma.meter.findMany({
@@ -225,7 +229,7 @@ export async function POST(request: Request) {
     let estimatesCreated = 0;
     let skipped = 0;
     const now = new Date();
-    const dueDate = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
+    const dueDate = getInvoiceDueDate(result.company, now, 15);
     await prisma.$transaction(
       async (transaction) => {
         for (const candidate of candidates) {

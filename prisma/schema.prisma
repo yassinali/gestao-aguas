@@ -152,6 +152,8 @@ model Company {
 
   enableEstimatedInvoices    Boolean @default(true)
   billingDay                 Int     @default(27)
+  billingDueDay              Int?
+  billingDueNextMonth        Boolean @default(false)
   estimatedInvoiceSampleSize Int     @default(4)
   lateFeePercentage          Decimal @default(0) @db.Decimal(5, 2)
 

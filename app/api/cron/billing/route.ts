@@ -2,13 +2,12 @@ import { NextResponse } from "next/server"
 import { timingSafeEqual } from "node:crypto"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { applyLateFeeIfDue } from "@/lib/billing"
+import { applyLateFeeIfDue, getInvoiceDueDate } from "@/lib/billing"
 import { getSubscriptionExpiry } from "@/lib/subscription"
 import { nextInvoiceNumber } from "@/lib/invoice-number"
 
 const BILLING_TIME_ZONE = "Africa/Maputo"
 const BILLING_TIME_ZONE_OFFSET_HOURS = 2
-const DUE_DAYS = 15
 
 function getLocalDateParts(date: Date) {
   const parts = new Intl.DateTimeFormat("en", {
@@ -77,6 +76,8 @@ export async function GET(request: Request) {
     select: {
       id: true,
       billingDay: true,
+      billingDueDay: true,
+      billingDueNextMonth: true,
       enableEstimatedInvoices: true,
       estimatedInvoiceSampleSize: true,
       minimumCharge: true,
@@ -263,7 +264,7 @@ export async function GET(request: Request) {
               notes: previousInvoices.length
                 ? `Consumo estimado pela média das últimas ${previousInvoices.length} faturas com leitura.`
                 : "Consumo estimado pelo encargo mínimo; não existe histórico de faturas com leitura.",
-              dueDate: new Date(now.getTime() + DUE_DAYS * 24 * 60 * 60 * 1000),
+              dueDate: getInvoiceDueDate(company, now, 15),
               issuedById: issuer.id,
             },
           })

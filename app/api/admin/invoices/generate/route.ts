@@ -7,6 +7,7 @@ import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-com
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { nextInvoiceNumber } from "@/lib/invoice-number"
 import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation"
+import { getInvoiceDueDate } from "@/lib/billing"
 
 export async function POST(request: Request) {
   try {
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
           baseCharge,
           unitPrice,
           totalAmount,
-          dueDate: new Date(new Date().setDate(new Date().getDate() + 15)),
+          dueDate: getInvoiceDueDate(company, new Date(), 15),
           issuedById: session.user.id,
           notes:
             reconciliation.estimates.length ||

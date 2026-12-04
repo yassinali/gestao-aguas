@@ -38,6 +38,8 @@ interface CompanySettings {
   pricePerCubicMeter: number;
   enableEstimatedInvoices: boolean;
   billingDay: number;
+  billingDueDay: number | null;
+  billingDueNextMonth: boolean;
   estimatedInvoiceSampleSize: number;
   lateFeePercentage: number;
   acceptCash: boolean;
@@ -231,6 +233,15 @@ export default function CompanyPage() {
     }
     if (settings.acceptMpesa && !settings.mpesaNumber?.trim()) {
       toast.error("Indique o número de telefone para pagamentos por M-Pesa.");
+      return;
+    }
+    if (
+      settings.billingDueDay !== null &&
+      (settings.billingDueDay < 1 ||
+        settings.billingDueDay > 28 ||
+        settings.billingDueDay === settings.billingDay)
+    ) {
+      toast.error("A data limite deve ser um dia entre 1 e 28, diferente do início.");
       return;
     }
 
@@ -722,7 +733,9 @@ export default function CompanyPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <Label htmlFor="billingDay">Dia mensal de emissão</Label>
+                  <Label htmlFor="billingDay">
+                    Dia mensal de início da cobrança
+                  </Label>
                   <Input
                     id="billingDay"
                     type="number"
@@ -730,16 +743,86 @@ export default function CompanyPage() {
                     max="28"
                     step="1"
                     value={settings.billingDay}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const billingDay =
+                        Number.parseInt(event.target.value, 10) || 1
                       handleSettingsChange({
                         ...settings,
-                        billingDay: Number.parseInt(event.target.value, 10) || 1,
+                        billingDay,
+                        billingDueNextMonth:
+                          settings.billingDueDay !== null &&
+                          settings.billingDueDay > billingDay
+                            ? settings.billingDueNextMonth
+                            : false,
                       })
-                    }
+                    }}
                   />
                   <p className="mt-1 text-xs text-neutral-medium">
-                    Escolha um dia entre 1 e 28.
+                    As cobranças começam todos os meses neste dia (1 a 28).
                   </p>
+                </div>
+
+                <div>
+                  <Label htmlFor="billingDueDay">
+                    Data limite mensal (dia)
+                  </Label>
+                  <Input
+                    id="billingDueDay"
+                    type="number"
+                    min="1"
+                    max="28"
+                    step="1"
+                    value={settings.billingDueDay ?? ""}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      const billingDueDay = value
+                        ? Number.parseInt(value, 10)
+                        : null
+                      handleSettingsChange({
+                        ...settings,
+                        billingDueDay,
+                        billingDueNextMonth:
+                          billingDueDay !== null &&
+                          billingDueDay > settings.billingDay
+                            ? settings.billingDueNextMonth
+                            : false,
+                      })
+                    }}
+                  />
+                  <p className="mt-1 text-xs text-neutral-medium">
+                    {settings.billingDueDay === null
+                      ? "Sem data definida, mantém-se o prazo actual de 15 dias."
+                      : settings.billingDueDay < settings.billingDay
+                        ? "Como o dia limite é menor, será no mês seguinte."
+                        : settings.billingDueDay === settings.billingDay
+                          ? "Escolha um dia diferente do início da cobrança."
+                          : "Escolha se o limite é neste mês ou no seguinte."}
+                  </p>
+                  <p className="mt-1 text-xs text-neutral-medium">
+                    A multa começa a ser aplicada automaticamente no dia
+                    seguinte ao fim do prazo de pagamento.
+                  </p>
+                  {settings.billingDueDay !== null &&
+                    settings.billingDueDay > settings.billingDay && (
+                      <div className="mt-3 flex items-start gap-3">
+                        <Checkbox
+                          id="billingDueNextMonth"
+                          checked={settings.billingDueNextMonth}
+                          onCheckedChange={(checked) =>
+                            handleSettingsChange({
+                              ...settings,
+                              billingDueNextMonth: checked === true,
+                            })
+                          }
+                        />
+                        <Label
+                          htmlFor="billingDueNextMonth"
+                          className="cursor-pointer text-sm font-normal"
+                        >
+                          A data limite é no mês seguinte
+                        </Label>
+                      </div>
+                    )}
                 </div>
 
                 <div>

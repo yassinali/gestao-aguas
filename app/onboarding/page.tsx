@@ -114,7 +114,7 @@ const billingFields: {
   max: string;
   step: string;
 }[] = [
-  { name: "billingDay", label: "Dia mensal de emissão", min: "1", max: "28", step: "1" },
+  { name: "billingDay", label: "Dia mensal de início das cobranças", min: "1", max: "28", step: "1" },
   { name: "estimatedInvoiceSampleSize", label: "Facturas usadas na estimativa", min: "3", max: "4", step: "1" },
   { name: "lateFeePercentage", label: "Multa após o vencimento (%)", min: "0", max: "100", step: "0.01" },
 ];

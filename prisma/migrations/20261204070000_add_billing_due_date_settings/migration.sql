@@ -1,0 +1,3 @@
+ALTER TABLE "Company"
+ADD COLUMN "billingDueDay" INTEGER,
+ADD COLUMN "billingDueNextMonth" BOOLEAN NOT NULL DEFAULT false;

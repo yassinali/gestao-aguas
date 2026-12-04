@@ -7,6 +7,7 @@ import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-com
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { nextInvoiceNumber } from "@/lib/invoice-number"
 import { reconcileInvoiceConsumption } from "@/lib/invoice-reconciliation"
+import { getInvoiceDueDate } from "@/lib/billing"
 
 export async function GET(request: Request) {
   try {
@@ -95,6 +96,9 @@ export async function POST(request: Request) {
         minimumCharge: true,
         minimumCubicMeters: true,
         pricePerCubicMeter: true,
+        billingDay: true,
+        billingDueDay: true,
+        billingDueNextMonth: true,
       },
     })
 
@@ -181,7 +185,7 @@ export async function POST(request: Request) {
           unitPrice: company.pricePerCubicMeter,
           totalAmount,
           issuedById: session.user.id,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          dueDate: getInvoiceDueDate(company, new Date(), 30),
           notes:
             reconciliation.estimates.length ||
             reconciliation.consumptionCreditApplied.gt(0) ||
