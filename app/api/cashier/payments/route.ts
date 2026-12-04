@@ -89,7 +89,10 @@ export async function GET(request: Request) {
       orderBy: { createdAt: "desc" },
     })
 
-    return NextResponse.json({ payments })
+    return NextResponse.json({
+      payments,
+      printedBy: session.user.name || session.user.email,
+    })
   } catch (error) {
     console.error("Error fetching payments:", error)
     return NextResponse.json({ error: "Failed to fetch payments" }, { status: 500 })

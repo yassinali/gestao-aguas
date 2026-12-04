@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { amountInMozambicanMeticais } from "@/lib/amount-in-words"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +23,26 @@ function escapeHtml(value: string | number | null | undefined) {
       "'": "&#39;",
     }
     return entities[character]
+  })
+}
+
+function getSafeLogoSource(source: unknown): string | null {
+  if (typeof source !== "string") return null
+  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(source)) {
+    return source
+  }
+  if (/^https?:\/\//i.test(source)) return source
+  return source.startsWith("/") && !source.startsWith("//") ? source : null
+}
+
+function formatMaputoDateTime(date: Date): string {
+  return date.toLocaleString("pt-MZ", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Maputo",
   })
 }
 
@@ -143,7 +164,11 @@ export function InvoicePDFButton({
       if (!Array.isArray(payments) || payments.length === 0) {
         throw new Error("Não foram encontrados pagamentos para esta factura.");
       }
+      if (typeof paymentsData.printedBy !== "string" || !paymentsData.printedBy.trim()) {
+        throw new Error("Não foi possível identificar o utilizador que está a imprimir.");
+      }
 
+      const printedBy: string = paymentsData.printedBy;
       const paymentMethodLabels: Record<string, string> = {
         CASH: "Dinheiro",
         CARD: "Cartão",
@@ -158,6 +183,11 @@ export function InvoicePDFButton({
         })} MT`;
 
       const company = companyData.company;
+      const logoSource = getSafeLogoSource(company.logo);
+      const logoMarkup = logoSource
+        ? `<img class="company-logo" src="${escapeHtml(logoSource)}" alt="Logótipo de ${escapeHtml(company.name)}">`
+        : "";
+      const printedAt = formatMaputoDateTime(new Date());
       const companyInfo = [company.name, company.city]
         .filter(Boolean)
         .map((detail: string) => escapeHtml(detail))
@@ -178,9 +208,12 @@ export function InvoicePDFButton({
           : contractNumber;
         const amount = Number(payment.amount);
         const fine = Number(payment.invoice.lateFeeAmount);
+        const amountWords = amountInMozambicanMeticais(amount);
+        const paymentDate = formatMaputoDateTime(new Date(payment.paymentDate));
         return `
           <article class="receipt">
             <header class="receipt-header">
+              ${logoMarkup}
               <h1>${escapeHtml(company.name)}</h1>
               <p class="tagline">ABASTECIMENTO DE ÁGUA</p>
               <p class="subtitle">RECIBO DE PAGAMENTO</p>
@@ -193,7 +226,7 @@ export function InvoicePDFButton({
               ${payment.invoice.meter?.zone ? `<p><strong>Zona:</strong> ${escapeHtml(payment.invoice.meter.zone)}</p>` : ""}
               <p><strong>Referência:</strong> ${escapeHtml(period)}</p>
               <p><strong>Factura:</strong> ${escapeHtml(payment.invoice.invoiceNumber)}</p>
-              <p><strong>Data:</strong> ${escapeHtml(new Date(payment.paymentDate).toLocaleDateString("pt-MZ", { timeZone: "Africa/Maputo" }))}</p>
+              <p><strong>Data e hora do pagamento:</strong> ${escapeHtml(paymentDate)}</p>
               <p><strong>Método:</strong> ${escapeHtml(paymentMethodLabels[payment.paymentMethod] ?? payment.paymentMethod)}</p>
               ${payment.paymentReference ? `<p><strong>Referência de pagamento:</strong> ${escapeHtml(payment.paymentReference)}</p>` : ""}
             </section>
@@ -202,11 +235,14 @@ export function InvoicePDFButton({
             <div class="amount"><span>Multa:</span><span>${escapeHtml(formatAmount(fine))}</span></div>
             <hr>
             <div class="amount total"><strong>TOTAL PAGO</strong><strong>${escapeHtml(formatAmount(amount))}</strong></div>
+            <p class="amount-words"><strong>Por extenso:</strong> ${escapeHtml(amountWords)}</p>
             <hr>
             <footer>
               <p>Pagamento registado com sucesso</p>
               <p>Obrigado pela preferência!</p>
               <p class="company-info">${companyInfo}</p>
+              <p class="printed-meta"><strong>Impresso por:</strong> ${escapeHtml(printedBy)}</p>
+              <p class="printed-meta"><strong>Impresso em:</strong> ${escapeHtml(printedAt)}</p>
             </footer>
           </article>
         `;
@@ -241,6 +277,7 @@ export function InvoicePDFButton({
               }
               .receipt:last-child { break-after: auto; }
               .receipt-header { text-align: center; }
+              .company-logo { display: block; max-width: ${thermal ? "22mm" : "38mm"}; max-height: ${thermal ? "14mm" : "24mm"}; object-fit: contain; margin: 0 auto 2mm; }
               h1 { margin: 0; font-size: ${headingSize}; text-transform: uppercase; }
               .tagline { margin: 2mm 0 0; font-size: ${thermal ? "10px" : "16px"}; font-weight: 700; }
               .subtitle { margin: 1mm 0 0; color: #555; font-size: ${titleSize}; }
@@ -248,9 +285,11 @@ export function InvoicePDFButton({
               .details p { margin: ${thermal ? "1.5mm" : "4mm"} 0; overflow-wrap: anywhere; }
               .amount { display: flex; justify-content: space-between; gap: 2mm; margin: ${thermal ? "2mm" : "5mm"} 0; }
               .total { font-size: ${thermal ? "11px" : "17px"}; }
+              .amount-words { margin: ${thermal ? "2mm" : "5mm"} 0; overflow-wrap: anywhere; font-size: ${thermal ? "9px" : "13px"}; }
               footer { text-align: center; color: #444; }
               footer p { margin: ${thermal ? "2mm" : "5mm"} 0; }
               .company-info { color: #777; }
+              .printed-meta { font-size: ${thermal ? "8px" : "11px"}; }
               @media screen {
                 body { background: #f4f4f4; padding: 12px; }
                 .receipt { background: white; max-width: ${thermal ? "58mm" : "180mm"}; }
@@ -260,6 +299,19 @@ export function InvoicePDFButton({
           <body>${receiptMarkup}</body>
         </html>`);
       printWindow.document.close();
+      const receiptLogos = Array.from(
+        printWindow.document.querySelectorAll<HTMLImageElement>(".company-logo"),
+      );
+      await Promise.all(receiptLogos.map((logo) => new Promise<void>((resolve, reject) => {
+        const fail = () => reject(new Error("Não foi possível carregar o logótipo da empresa."));
+        if (logo.complete) {
+          if (logo.naturalWidth > 0) resolve();
+          else fail();
+          return;
+        }
+        logo.addEventListener("load", () => resolve(), { once: true });
+        logo.addEventListener("error", fail, { once: true });
+      })));
       printWindow.focus();
       printWindow.print();
       toast.success(
