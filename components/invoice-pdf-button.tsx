@@ -5,22 +5,42 @@ import { Button } from "@/components/ui/button"
 import { Download, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { addLogoToPdf, prepareLogoForPdf } from "@/lib/pdf-logo"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+
+function escapeHtml(value: string | number | null | undefined) {
+  return String(value ?? "—").replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }
+    return entities[character]
+  })
+}
 
 interface InvoicePDFButtonProps {
   invoiceId: string
   invoiceNumber: string
-  consumption: number
   hasPayments: boolean
   isPaid: boolean
+  showInvoiceAction?: boolean
+  paymentId?: string
 }
 
 export function InvoicePDFButton({
   invoiceId,
   invoiceNumber,
-  consumption,
   hasPayments,
   isPaid,
+  showInvoiceAction = true,
+  paymentId,
 }: InvoicePDFButtonProps) {
 
   const [isLoadingFactura, setIsLoadingFactura] = useState(false)
@@ -75,7 +95,7 @@ export function InvoicePDFButton({
   // -----------------------------
   // Handler para RECIBO DE PAGAMENTO
   // -----------------------------
-  const handleDownloadReceipt = async () => {
+  const handleDownloadReceipt = async (format: "a4" | "thermal") => {
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast.error("Permita janelas pop-up para abrir o recibo.");
@@ -85,7 +105,11 @@ export function InvoicePDFButton({
     setIsLoadingReceipt(true);
     try {
       const [paymentsResponse, companyResponse] = await Promise.all([
-        fetch(`/api/cashier/payments?invoiceId=${encodeURIComponent(invoiceId)}`),
+        fetch(
+          paymentId
+            ? `/api/cashier/payments?paymentId=${encodeURIComponent(paymentId)}`
+            : `/api/cashier/payments?invoiceId=${encodeURIComponent(invoiceId)}`,
+        ),
         fetch("/api/admin/company"),
       ]);
       const [paymentsData, companyData] = await Promise.all([
@@ -107,26 +131,19 @@ export function InvoicePDFButton({
         paymentReference: string | null;
         paymentDate: string;
         client: { name: string };
+        invoice: {
+          invoiceNumber: string;
+          issuanceDate: string;
+          estimatedForPeriod: string | null;
+          lateFeeAmount: number | string;
+          contract: { contractNumber: number };
+          meter: { zone: string | null } | null;
+        };
       }[] = paymentsData.payments;
       if (!Array.isArray(payments) || payments.length === 0) {
         throw new Error("Não foram encontrados pagamentos para esta factura.");
       }
 
-      const { jsPDF } = await import("jspdf");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      const companyLogo = await prepareLogoForPdf(companyData.company.logo);
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 20;
-      const contentWidth = pageWidth - margin * 2;
-      const colors = {
-        ink: [27, 44, 40] as const,
-        muted: [104, 119, 114] as const,
-        green: [31, 102, 75] as const,
-        paleGreen: [239, 247, 243] as const,
-        border: [218, 228, 223] as const,
-        white: [255, 255, 255] as const,
-      };
       const paymentMethodLabels: Record<string, string> = {
         CASH: "Dinheiro",
         CARD: "Cartão",
@@ -140,163 +157,120 @@ export function InvoicePDFButton({
           maximumFractionDigits: 2,
         })} MT`;
 
-      for (const [index, payment] of payments.entries()) {
-        if (index > 0) pdf.addPage();
-
-        pdf.setFillColor(...colors.green);
-        pdf.roundedRect(margin, 12, contentWidth, 2, 1, 1, "F");
-
-        addLogoToPdf(pdf, companyLogo, {
-          x: margin,
-          y: 16,
-          width: 20,
-          height: 16,
-        });
-        pdf.setTextColor(...colors.ink);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(17);
-        pdf.text(companyData.company.name, margin + 25, 25);
-
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(8.5);
-        pdf.setTextColor(...colors.muted);
-        const companyInfo = [
-          companyData.company.address,
-          companyData.company.phone,
-          companyData.company.email,
-        ].filter(Boolean).join(" · ");
-        if (companyInfo) {
-          pdf.text(
-            pdf.splitTextToSize(companyInfo, contentWidth - 25),
-            margin + 25,
-            32,
-          );
-        }
-
-        pdf.setDrawColor(...colors.border);
-        pdf.line(margin, 44, pageWidth - margin, 44);
-
-        pdf.setTextColor(...colors.green);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(20);
-        pdf.text("RECIBO", pageWidth / 2, 61, { align: "center" });
-        pdf.setTextColor(...colors.muted);
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(9);
-        pdf.text("COMPROVATIVO DE PAGAMENTO", pageWidth / 2, 68, { align: "center" });
-        pdf.setFillColor(...colors.paleGreen);
-        pdf.roundedRect(pageWidth / 2 - 35, 75, 70, 10, 3, 3, "F");
-        pdf.setTextColor(...colors.green);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(9);
-        pdf.text(payment.receiptNumber, pageWidth / 2, 81.5, { align: "center" });
-
-        const leftX = margin;
-        const rightX = pageWidth / 2 + 5;
-        const detailY = 101;
-        const detailHeight = 70;
-        pdf.setTextColor(...colors.green);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(8);
-        pdf.text("DADOS DO PAGAMENTO", margin, detailY - 5);
-        pdf.setFillColor(...colors.white);
-        pdf.setDrawColor(...colors.border);
-        pdf.roundedRect(margin, detailY, contentWidth, detailHeight, 3, 3, "FD");
-
-        const field = (label: string, value: string, x: number, y: number, width: number) => {
-          pdf.setTextColor(...colors.muted);
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(7.5);
-          pdf.text(label, x, y);
-          pdf.setTextColor(...colors.ink);
-          pdf.setFont("helvetica", "normal");
-          pdf.setFontSize(10);
-          pdf.text(pdf.splitTextToSize(value || "—", width), x, y + 6);
-        };
-
-        field("CLIENTE", payment.client.name, leftX + 7, detailY + 13, contentWidth - 14);
-        field(
-          "FACTURA",
-          invoiceNumber,
-          leftX + 7,
-          detailY + 35,
-          contentWidth / 2 - 14
+      const company = companyData.company;
+      const companyInfo = [company.name, company.city]
+        .filter(Boolean)
+        .map((detail: string) => escapeHtml(detail))
+        .join(" · ");
+      const receiptMarkup = payments.map((payment) => {
+        const periodDate = new Date(
+          payment.invoice.estimatedForPeriod ?? payment.invoice.issuanceDate,
         );
-        field(
-          "DATA DO PAGAMENTO",
-          new Date(payment.paymentDate).toLocaleDateString("pt-MZ"),
-          rightX,
-          detailY + 35,
-          contentWidth / 2 - 14
-        );
-        field("MÉTODO DE PAGAMENTO", paymentMethodLabels[payment.paymentMethod] ?? payment.paymentMethod,
-          leftX + 7, detailY + 55, contentWidth / 2 - 14);
-        if (payment.paymentReference) {
-          field("REFERÊNCIA", payment.paymentReference, rightX, detailY + 55, contentWidth / 2 - 14);
-        }
+        const rawPeriod = periodDate.toLocaleDateString("pt-MZ", {
+          month: "long",
+          year: "numeric",
+          timeZone: "Africa/Maputo",
+        }).replace(/\s+de\s+/i, "/");
+        const period = rawPeriod.charAt(0).toLocaleUpperCase("pt-MZ") + rawPeriod.slice(1);
+        const contractNumber = String(payment.invoice.contract.contractNumber).padStart(5, "0");
+        const clientCode = payment.invoice.meter?.zone
+          ? `${payment.invoice.meter.zone}-${contractNumber}`
+          : contractNumber;
+        const amount = Number(payment.amount);
+        const fine = Number(payment.invoice.lateFeeAmount);
+        return `
+          <article class="receipt">
+            <header class="receipt-header">
+              <h1>${escapeHtml(company.name)}</h1>
+              <p class="tagline">ABASTECIMENTO DE ÁGUA</p>
+              <p class="subtitle">RECIBO DE PAGAMENTO</p>
+            </header>
+            <hr>
+            <section class="details">
+              <p><strong>Recibo n.º:</strong> ${escapeHtml(payment.receiptNumber)}</p>
+              <p><strong>Cliente:</strong> ${escapeHtml(payment.client.name)}</p>
+              <p><strong>Código:</strong> ${escapeHtml(clientCode)}</p>
+              ${payment.invoice.meter?.zone ? `<p><strong>Zona:</strong> ${escapeHtml(payment.invoice.meter.zone)}</p>` : ""}
+              <p><strong>Referência:</strong> ${escapeHtml(period)}</p>
+              <p><strong>Factura:</strong> ${escapeHtml(payment.invoice.invoiceNumber)}</p>
+              <p><strong>Data:</strong> ${escapeHtml(new Date(payment.paymentDate).toLocaleDateString("pt-MZ", { timeZone: "Africa/Maputo" }))}</p>
+              <p><strong>Método:</strong> ${escapeHtml(paymentMethodLabels[payment.paymentMethod] ?? payment.paymentMethod)}</p>
+              ${payment.paymentReference ? `<p><strong>Referência de pagamento:</strong> ${escapeHtml(payment.paymentReference)}</p>` : ""}
+            </section>
+            <hr>
+            <div class="amount"><span>Valor pago:</span><strong>${escapeHtml(formatAmount(amount))}</strong></div>
+            <div class="amount"><span>Multa:</span><span>${escapeHtml(formatAmount(fine))}</span></div>
+            <hr>
+            <div class="amount total"><strong>TOTAL PAGO</strong><strong>${escapeHtml(formatAmount(amount))}</strong></div>
+            <hr>
+            <footer>
+              <p>Pagamento registado com sucesso</p>
+              <p>Obrigado pela preferência!</p>
+              <p class="company-info">${companyInfo}</p>
+            </footer>
+          </article>
+        `;
+      }).join("");
+      const thermal = format === "thermal";
+      const paperSize = thermal ? "58mm auto" : "A4";
+      const paperMargin = thermal ? "0" : "15mm";
+      const receiptWidth = thermal ? "58mm" : "100%";
+      const receiptPadding = thermal ? "4mm 5mm" : "12mm";
+      const fontSize = thermal ? "10px" : "15px";
+      const headingSize = thermal ? "15px" : "28px";
+      const titleSize = thermal ? "9px" : "15px";
 
-        const highlightY = detailY + detailHeight + 12;
-        const highlightGap = 8;
-        const highlightWidth = (contentWidth - highlightGap) / 2;
-        pdf.setFillColor(...colors.paleGreen);
-        pdf.setDrawColor(...colors.border);
-        pdf.roundedRect(margin, highlightY, highlightWidth, 43, 3, 3, "FD");
-        pdf.setFillColor(250, 250, 249);
-        pdf.roundedRect(
-          margin + highlightWidth + highlightGap,
-          highlightY,
-          highlightWidth,
-          43,
-          3,
-          3,
-          "FD"
-        );
-
-        pdf.setTextColor(...colors.green);
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(7.5);
-        pdf.text("CONSUMO DE ÁGUA", margin + 7, highlightY + 12);
-        pdf.setTextColor(...colors.ink);
-        pdf.setFontSize(17);
-        pdf.text(
-          `${Number(consumption).toLocaleString("pt-MZ")} m³`,
-          margin + 7,
-          highlightY + 30
-        );
-
-        pdf.setTextColor(...colors.muted);
-        pdf.setFontSize(7.5);
-        pdf.text("VALOR RECEBIDO", margin + highlightWidth + highlightGap + 7, highlightY + 12);
-        pdf.setTextColor(...colors.ink);
-        pdf.setFontSize(17);
-        pdf.text(
-          formatAmount(Number(payment.amount)),
-          margin + highlightWidth + highlightGap + 7,
-          highlightY + 30
-        );
-
-        const footerY = pageHeight - 22;
-        pdf.setDrawColor(...colors.border);
-        pdf.line(margin, footerY - 7, pageWidth - margin, footerY - 7);
-        pdf.setTextColor(...colors.muted);
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(8);
-        pdf.text(
-          `Emitido em ${new Date().toLocaleString("pt-MZ")}`,
-          pageWidth / 2,
-          footerY,
-          { align: "center" }
-        );
-      }
-
-      pdf.autoPrint({ variant: "javascript" });
-      const pdfUrl = URL.createObjectURL(pdf.output("blob"));
-      printWindow.location.href = pdfUrl;
-      toast.success("Recibo enviado para impressão");
+      printWindow.document.write(`<!doctype html>
+        <html lang="pt">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Recibo ${escapeHtml(invoiceNumber)}</title>
+            <style>
+              @page { size: ${paperSize}; margin: ${paperMargin}; }
+              * { box-sizing: border-box; }
+              html, body { margin: 0; padding: 0; }
+              body { color: #111; font: ${fontSize}/1.4 Arial, sans-serif; }
+              .receipt {
+                width: ${receiptWidth};
+                padding: ${receiptPadding};
+                margin: 0 auto;
+                border: ${thermal ? "0" : "1px solid #ddd"};
+                border-radius: ${thermal ? "0" : "4mm"};
+                break-after: page;
+              }
+              .receipt:last-child { break-after: auto; }
+              .receipt-header { text-align: center; }
+              h1 { margin: 0; font-size: ${headingSize}; text-transform: uppercase; }
+              .tagline { margin: 2mm 0 0; font-size: ${thermal ? "10px" : "16px"}; font-weight: 700; }
+              .subtitle { margin: 1mm 0 0; color: #555; font-size: ${titleSize}; }
+              hr { margin: ${thermal ? "3mm" : "7mm"} 0; border: 0; border-top: 1px solid #999; }
+              .details p { margin: ${thermal ? "1.5mm" : "4mm"} 0; overflow-wrap: anywhere; }
+              .amount { display: flex; justify-content: space-between; gap: 2mm; margin: ${thermal ? "2mm" : "5mm"} 0; }
+              .total { font-size: ${thermal ? "11px" : "17px"}; }
+              footer { text-align: center; color: #444; }
+              footer p { margin: ${thermal ? "2mm" : "5mm"} 0; }
+              .company-info { color: #777; }
+              @media screen {
+                body { background: #f4f4f4; padding: 12px; }
+                .receipt { background: white; max-width: ${thermal ? "58mm" : "180mm"}; }
+              }
+            </style>
+          </head>
+          <body>${receiptMarkup}</body>
+        </html>`);
+      printWindow.document.close();
+      printWindow.focus();
+      printWindow.print();
+      toast.success(
+        thermal
+          ? "Recibo térmico carregado para impressão"
+          : "Recibo A4 carregado para impressão",
+      );
     } catch (error) {
-      console.error("Erro ao gerar recibo PDF:", error);
+      console.error("Erro ao gerar recibo:", error);
       printWindow.close();
-      toast.error(error instanceof Error ? error.message : "Não foi possível gerar o recibo PDF.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível gerar o recibo.");
     } finally {
       setIsLoadingReceipt(false);
     }
@@ -304,54 +278,64 @@ export function InvoicePDFButton({
 
   return (
     <div className="flex gap-2">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            tabIndex={0}
-            className={`inline-flex ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
-          >
+      {showInvoiceAction && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              tabIndex={0}
+              className={`inline-flex ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleDownloadInvoice}
+                disabled={isLoadingFactura || isPaid}
+                className={`gap-2 bg-transparent ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
+                aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
+              >
+                {isLoadingFactura
+                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                  : <Download className="w-4 h-4" />
+                }
+                <span className="hidden sm:inline">Factura</span>
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            {isPaid
+              ? "Esta factura já foi paga e não pode ser descarregada."
+              : "Descarregar factura como PDF"}
+          </TooltipContent>
+        </Tooltip>
+      )}
+
+      {/* Opções de impressão do recibo disponíveis quando há pagamentos */}
+      {hasPayments && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
               size="sm"
               variant="outline"
-              onClick={handleDownloadInvoice}
-              disabled={isLoadingFactura || isPaid}
-              className={`gap-2 bg-transparent ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
-              aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
+              disabled={isLoadingReceipt}
+              className="gap-2 bg-transparent cursor-pointer text-green-600 border-green-500"
+              aria-label={`Escolher formato para imprimir o recibo da factura ${invoiceNumber}`}
             >
-              {isLoadingFactura
+              {isLoadingReceipt
                 ? <Loader2 className="w-4 h-4 animate-spin" />
                 : <Download className="w-4 h-4" />
               }
-              <span className="hidden sm:inline">Factura</span>
+              <span className="hidden sm:inline">Recibo</span>
             </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>
-          {isPaid
-            ? "Esta factura já foi paga e não pode ser descarregada."
-            : "Descarregar factura como PDF"}
-        </TooltipContent>
-      </Tooltip>
-
-      {/* -------------------------------
-         BOTÃO PDF RECIBO — Mostra SOMENTE se tem pagamentos
-      --------------------------------*/}
-      {hasPayments && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleDownloadReceipt}
-          disabled={isLoadingReceipt}
-          className="gap-2 bg-transparent cursor-pointer text-green-600 border-green-500"
-          title="Abrir recibo em PDF para impressão"
-          aria-label={`Imprimir recibo da factura ${invoiceNumber} em PDF`}
-        >
-          {isLoadingReceipt
-            ? <Loader2 className="w-4 h-4 animate-spin" />
-            : <Download className="w-4 h-4" />
-          }
-          <span className="hidden sm:inline">Recibo</span>
-        </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => void handleDownloadReceipt("a4")}>
+              Imprimir recibo A4
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void handleDownloadReceipt("thermal")}>
+              Imprimir recibo térmico (58 mm)
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )

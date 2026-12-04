@@ -490,7 +490,6 @@ export default function InvoicesHistoryPage() {
                             isPaid={invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0}
                             invoiceId={invoice.id}
                             invoiceNumber={invoice.invoiceNumber}
-                            consumption={invoice.billedConsumption}
                           />
                         </TableCell>
                       </TableRow>

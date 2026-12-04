@@ -44,10 +44,12 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url)
     const invoiceId = searchParams.get("invoiceId")
+    const paymentId = searchParams.get("paymentId")
 
     const where = {
       companyId,
       ...(invoiceId && { invoiceId }),
+      ...(paymentId && { id: paymentId }),
     }
 
     const payments = await prisma.payment.findMany({
@@ -60,9 +62,29 @@ export async function GET(request: Request) {
         paymentReference: true,
         paymentDate: true,
         invoice: {
-          select: { invoiceNumber: true },
+          select: {
+            id: true,
+            invoiceNumber: true,
+            issuanceDate: true,
+            estimatedForPeriod: true,
+            lateFeeAmount: true,
+            contract: {
+              select: {
+                contractNumber: true,
+              },
+            },
+            meter: {
+              select: {
+                zone: true,
+              },
+            },
+          },
         },
-        client:true,
+        client: {
+          select: {
+            name: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     })

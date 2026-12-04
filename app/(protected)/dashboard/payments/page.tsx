@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { InvoicePDFButton } from "@/components/invoice-pdf-button";
 
 interface Invoice {
   id: string;
@@ -67,6 +68,7 @@ interface Payment {
   id: string;
   receiptNumber: string;
   invoice: {
+    id: string;
     invoiceNumber: string;
   };
   amount: number;
@@ -593,6 +595,7 @@ export default function PaymentsPage() {
                     <TableHead>Valor (MT)</TableHead>
                     <TableHead>Método</TableHead>
                     <TableHead>Data</TableHead>
+                    <TableHead className="text-right">Recibo</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -619,6 +622,16 @@ export default function PaymentsPage() {
                       </TableCell>
                       <TableCell className="text-sm">
                         {new Date(payment.paymentDate).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <InvoicePDFButton
+                          invoiceId={payment.invoice.id}
+                          invoiceNumber={payment.invoice.invoiceNumber}
+                          hasPayments
+                          isPaid
+                          showInvoiceAction={false}
+                          paymentId={payment.id}
+                        />
                       </TableCell>
                     </TableRow>
                   ))}
