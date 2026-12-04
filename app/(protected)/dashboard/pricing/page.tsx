@@ -424,7 +424,7 @@ export default function PricingPage() {
                     }}
                   />
                   <p id="promo-limit-help" className="text-xs text-neutral-medium">
-                    Limite inteiro entre 1 e 2 147 483 647. Já utilizados:{" "}
+                    Já utilizados:{" "}
                     {settings?.promoRegistrationsClaimed ?? 0}
                   </p>
                 </div>
