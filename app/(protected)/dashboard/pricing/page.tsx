@@ -411,14 +411,21 @@ export default function PricingPage() {
                   <Input
                     id="promo-limit"
                     type="number"
-                    min="0.01"
+                    min="1"
+                    max="2147483647"
                     step="1"
+                    inputMode="numeric"
+                    aria-describedby="promo-limit-help"
                     required
                     value={promoLimit}
-                    onChange={(event) => setPromoLimit(event.target.value)}
+                    onChange={(event) => {
+                      setPromoLimit(event.target.value);
+                      setError("");
+                    }}
                   />
-                  <p className="text-xs text-neutral-medium">
-                    Já utilizados: {settings?.promoRegistrationsClaimed ?? 0}
+                  <p id="promo-limit-help" className="text-xs text-neutral-medium">
+                    Limite inteiro entre 1 e 2 147 483 647. Já utilizados:{" "}
+                    {settings?.promoRegistrationsClaimed ?? 0}
                   </p>
                 </div>
                 <div className="space-y-2">

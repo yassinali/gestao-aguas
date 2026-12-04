@@ -11,6 +11,7 @@ const SETTINGS_ID = "global";
 const MAX_SELECTED_COMPANIES = 5000;
 const EMAIL_BATCH_SIZE = 100;
 const MAX_PRICE_MZN = 9_999_999_999.99;
+const MAX_PROMO_REGISTRATIONS = 2_147_483_647;
 
 export const maxDuration = 60;
 
@@ -26,6 +27,15 @@ function isValidPrice(value: unknown): value is number {
     value > 0 &&
     value <= MAX_PRICE_MZN &&
     Math.abs(value * 100 - Math.round(value * 100)) < 1e-7
+  );
+}
+
+function isValidPromoRegistrationLimit(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_PROMO_REGISTRATIONS
   );
 }
 
@@ -265,14 +275,25 @@ export async function PUT(request: Request) {
   const promoEndsAt =
     typeof data.promoEndsAt === "string" ? new Date(data.promoEndsAt) : null;
 
+  if (typeof promoEnabled !== "boolean") {
+    return NextResponse.json(
+      { error: "Indique se o preço promocional está activo." },
+      { status: 400 },
+    );
+  }
+  if (promoEnabled && !isValidPromoRegistrationLimit(promoMaxRegistrations)) {
+    return NextResponse.json(
+      {
+        error:
+          "O número máximo de registos deve ser um número inteiro entre 1 e 2 147 483 647.",
+      },
+      { status: 400 },
+    );
+  }
   if (
     !isValidPrice(planPriceMzn) ||
-    typeof promoEnabled !== "boolean" ||
     (promoEnabled &&
       (!isValidPrice(promoPriceMzn) ||
-        !Number.isInteger(promoMaxRegistrations) ||
-        Number(promoMaxRegistrations) < 1 ||
-        Number(promoMaxRegistrations) > 2_147_483_647 ||
         !promoStartsAt ||
         !Number.isFinite(promoStartsAt.getTime()) ||
         !promoEndsAt ||
@@ -280,10 +301,13 @@ export async function PUT(request: Request) {
         promoStartsAt >= promoEndsAt))
   ) {
     return NextResponse.json(
-      { error: "Indique preços, limite e intervalo promocional válidos." },
+      { error: "Indique preços válidos e um intervalo promocional válido." },
       { status: 400 },
     );
   }
+  const validPromoMaxRegistrations = promoEnabled
+    ? Number(promoMaxRegistrations)
+    : null;
 
   const existing = await prisma.platformPlanSettings.findUnique({
     where: { id: SETTINGS_ID },
@@ -303,7 +327,7 @@ export async function PUT(request: Request) {
     existing.promoEndsAt?.toISOString() !==
       (promoEnabled ? promoEndsAt?.toISOString() : undefined) ||
     existing.promoMaxRegistrations !==
-      (promoEnabled ? Number(promoMaxRegistrations) : null);
+      validPromoMaxRegistrations;
 
   const updated = await prisma.platformPlanSettings.update({
     where: { id: SETTINGS_ID },
@@ -316,9 +340,7 @@ export async function PUT(request: Request) {
           : null,
       promoStartsAt: promoEnabled ? promoStartsAt : null,
       promoEndsAt: promoEnabled ? promoEndsAt : null,
-      promoMaxRegistrations: promoEnabled
-        ? Number(promoMaxRegistrations)
-        : null,
+      promoMaxRegistrations: validPromoMaxRegistrations,
       ...(campaignChanged && { promoRegistrationsClaimed: 0 }),
     },
   });
