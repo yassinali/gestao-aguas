@@ -4,7 +4,7 @@ import { Fragment } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy, Building2, Mail, ShieldCheck, FileSpreadsheet } from "lucide-react"
+import { Droplet, BarChart3, Users, FileText, Settings, LogOut, CreditCard, Gift, LifeBuoy, Building2, Mail, ShieldCheck, FileSpreadsheet, MessageSquare } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { signOut } from "@/lib/auth-client"
 
@@ -63,6 +63,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
         { href: "/dashboard/pricing", label: "Preços dos planos", icon: CreditCard },
         { href: "/dashboard/marketing", label: "Email marketing", icon: Mail },
+        { href: "/dashboard/feedback", label: "Opiniões", icon: MessageSquare },
         { href: "/dashboard/auth-settings", label: "Segurança e OTP", icon: ShieldCheck },
         { href: "/dashboard/ticket-management", label: "Gestão de tickets", icon: LifeBuoy },
         { href: "/dashboard/tickets", label: "Suporte", icon: LifeBuoy },
@@ -94,7 +95,10 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       <nav className="flex-1 p-4 space-y-2 overflow-auto">
         {menuItems.map((item, index) => {
           const Icon = item.icon
-          const isActive = pathname === item.href
+          const isActive =
+            pathname === item.href ||
+            (item.href === "/dashboard/feedback" &&
+              pathname.startsWith("/dashboard/feedback/"))
           return (
             <Fragment key={item.href}>
               {isSuperAdmin && index === 4 && (

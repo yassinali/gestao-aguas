@@ -76,6 +76,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (pathname.startsWith("/dashboard/auth-settings") && !isSuperAdmin) {
     redirect("/dashboard");
   }
+  if (pathname.startsWith("/dashboard/feedback") && !isSuperAdmin) {
+    redirect("/dashboard");
+  }
   const companyContactInvalid =
     subscription?.contactCorrectionRequired === true;
   const contactCorrectionRequired =
