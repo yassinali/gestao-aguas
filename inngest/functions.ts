@@ -102,11 +102,3 @@ export const cleanUpTicketImages = inngest.createFunction(
       () => runCronRoute("ticket-image-cleanup", runTicketImageCleanupRoute),
     ),
 );
-
-export const scheduledFunctions = [
-  expireInvalidCompanyContacts,
-  runBilling,
-  runCutNotices,
-  applyScheduledPlanPricing,
-  cleanUpTicketImages,
-];
