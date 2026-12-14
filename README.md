@@ -45,6 +45,16 @@ daily billing, cut-notice, and plan-pricing jobs run at 22:00 UTC
 expiration runs hourly. Billing checks invoices after their configured due
 date, applies the configured late-fee percentage once, and creates estimated
 invoices on each company's configured billing day.
+Subscription lifecycle notices run daily at 07:00 Africa/Maputo. They cover
+25%, 10%, and 5% remaining in the 15-day trial or 30-day paid plan, the final
+plan day, the day before deletion, and the final deletion day. The job checks
+recent administrator/cashier access over the last three days to tailor the
+feedback request. Expired company accounts and their associated data are
+permanently deleted once 48 hours have passed after expiry, after the final
+warning email succeeds. Deletion occurs on the first 07:00 Africa/Maputo run
+after the full 48-hour grace period.
+
+Apply the Prisma migration before deploying the new subscription lifecycle job.
 
 For local development, configure `CRON_SECRET`, start the Inngest Dev Server with
 `npx inngest-cli@latest dev` and run the app with `INNGEST_DEV=1`.

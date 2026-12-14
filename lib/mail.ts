@@ -220,3 +220,147 @@ export async function sendInvoiceEmail({
 
   return data;
 }
+
+interface SendSubscriptionNoticeParams {
+  to: string;
+  customerName: string;
+  companyName: string;
+  planType: "trial" | "paid";
+  stage:
+    | "REMAINING_25_PERCENT"
+    | "REMAINING_10_PERCENT"
+    | "REMAINING_5_PERCENT"
+    | "FINAL_PLAN_DAY"
+    | "PENULTIMATE_DELETION_DAY"
+    | "FINAL_DELETION_DAY";
+  expiresAt: Date;
+  deletionAt: Date;
+  inactive: boolean;
+  idempotencyKey: string;
+}
+
+export async function sendSubscriptionNoticeEmail({
+  to,
+  customerName,
+  companyName,
+  planType,
+  stage,
+  expiresAt,
+  deletionAt,
+  inactive,
+  idempotencyKey,
+}: SendSubscriptionNoticeParams) {
+  const from =
+    process.env.RESEND_SUBSCRIPTION_FROM_EMAIL ??
+    process.env.RESEND_FROM_EMAIL ??
+    "AquaFlow <faturas@mail.aquaflowmz.space>";
+  const safeCustomerName = escapeHtml(customerName);
+  const safeCompanyName = escapeHtml(companyName);
+  const safeSignInUrl = escapeHtml(getAppUrl());
+  const planLabel =
+    planType === "trial" ? "período de teste gratuito" : "plano pago";
+  const formatDate = (date: Date) =>
+    new Intl.DateTimeFormat("pt-MZ", {
+      dateStyle: "long",
+      timeZone: "Africa/Maputo",
+    }).format(date);
+  const expiryDate = formatDate(expiresAt);
+  const finalDeletionDate = formatDate(deletionAt);
+  const messages = {
+    REMAINING_25_PERCENT: {
+      subject: "Como está a ser a sua experiência com a AquaFlow?",
+      title: "Queremos saber a sua opinião",
+      intro: `O seu ${planLabel} aproxima-se da data de término: ${expiryDate}.`,
+    },
+    REMAINING_10_PERCENT: {
+      subject: "Aviso: o seu plano AquaFlow está a terminar",
+      title: "O seu plano está a aproximar-se do fim",
+      intro: `Falta pouco para terminar o seu ${planLabel}, previsto para ${expiryDate}.`,
+    },
+    REMAINING_5_PERCENT: {
+      subject: "Últimos dias do seu plano AquaFlow",
+      title: "O seu plano está quase a terminar",
+      intro: `O seu ${planLabel} termina em breve, a ${expiryDate}.`,
+    },
+    FINAL_PLAN_DAY: {
+      subject: "O seu plano AquaFlow está a chegar à data final",
+      title: "A data final do seu plano está próxima",
+      intro: `A data prevista para o término do seu ${planLabel} é ${expiryDate}.`,
+    },
+    PENULTIMATE_DELETION_DAY: {
+      subject: "Aviso importante: a conta AquaFlow será eliminada em breve",
+      title: "A eliminação da conta está próxima",
+      intro: `O prazo do seu plano terminou. A conta da empresa ${safeCompanyName} será eliminada em ${finalDeletionDate} se não for renovada.`,
+    },
+    FINAL_DELETION_DAY: {
+      subject: "Último aviso: a conta AquaFlow será eliminada",
+      title: "Último aviso antes da eliminação",
+      intro: `A conta da empresa ${safeCompanyName} será eliminada hoje, ${finalDeletionDate}, porque o prazo do plano terminou sem renovação.`,
+    },
+  }[stage];
+
+  const feedback = inactive
+    ? `Notámos que não houve acessos recentes à conta da sua empresa. A plataforma não correspondeu às suas expectativas? Responda a esta mensagem e diga-nos o que podemos melhorar ou que apoio podemos prestar para ajudar a sua equipa a voltar a aceder.`
+    : `A sua opinião é importante para nós. Como avalia a sua experiência com a AquaFlow e o que poderíamos melhorar? Responda a esta mensagem; teremos todo o gosto em ouvir as suas sugestões.`;
+  const feedbackHtml =
+    stage === "REMAINING_25_PERCENT"
+      ? `<p>${escapeHtml(feedback)}</p>`
+      : "";
+  const safeIntro = messages.intro;
+  const deletionWarning = `Se o plano não for renovado, a conta e os dados associados serão eliminados permanentemente em ${finalDeletionDate}. Depois da eliminação, não será possível recuperar os dados.`;
+  const safeDeletionWarning = escapeHtml(deletionWarning);
+  const safePlanLabel = escapeHtml(planLabel);
+  const safeExpiryDate = escapeHtml(expiryDate);
+  const safeTitle = escapeHtml(messages.title);
+
+  const { data, error } = await resend.emails.send({
+    from,
+    to,
+    replyTo: supportEmail,
+    subject: messages.subject,
+    html: `
+      <div style="max-width: 640px; margin: 0 auto; padding: 32px 24px; font-family: Arial, sans-serif; line-height: 1.65; color: #1f2937; background: #ffffff;">
+        <div style="border-top: 5px solid #176b4d; padding-top: 24px;">
+          <p style="margin: 0 0 8px; color: #176b4d; font-size: 13px; font-weight: bold; letter-spacing: 1px;">AQUAFLOW</p>
+          <h1 style="margin: 0 0 20px; color: #123b2d; font-size: 24px;">${safeTitle}</h1>
+          <p>Exmo(a). ${safeCustomerName},</p>
+          <p>${safeIntro}</p>
+          ${feedbackHtml}
+          <div style="margin: 24px 0; padding: 16px 18px; border: 1px solid #dce8e2; border-radius: 8px; background: #f6faf8;">
+            <p style="margin: 0 0 8px;"><strong>Empresa:</strong> ${safeCompanyName}</p>
+            <p style="margin: 0 0 8px;"><strong>Plano:</strong> ${safePlanLabel}</p>
+            <p style="margin: 0;"><strong>Data de término:</strong> ${safeExpiryDate}</p>
+          </div>
+          <p>${safeDeletionWarning}</p>
+          <p style="margin: 28px 0;">
+            <a href="${safeSignInUrl}" style="display: inline-block; padding: 12px 20px; border-radius: 6px; background: #176b4d; color: #ffffff; text-decoration: none; font-weight: bold;">Aceder à AquaFlow</a>
+          </p>
+          ${emailFooterHtml()}
+          <p style="font-size: 12px; color: #94a3b8;">Recebeu esta mensagem porque este endereço está registado na plataforma AquaFlow e associado à conta da sua empresa.</p>
+        </div>
+      </div>
+    `,
+    text: [
+      `Exmo(a). ${customerName},`,
+      messages.intro.replaceAll(safeCompanyName, companyName),
+      ...(stage === "REMAINING_25_PERCENT" ? [feedback] : []),
+      `Empresa: ${companyName}`,
+      `Plano: ${planLabel}`,
+      `Data de término: ${expiryDate}`,
+      deletionWarning,
+      `Aceder à AquaFlow: ${getAppUrl()}`,
+      `Recebeu esta mensagem porque este endereço está registado na plataforma AquaFlow e associado à conta da sua empresa.`,
+      emailFooterText(),
+    ].join("\n\n"),
+  }, {
+    idempotencyKey,
+  });
+
+  if (error) {
+    throw new Error(
+      `Falha ao enviar aviso de fim de plano: ${error.message}`,
+    );
+  }
+
+  return data;
+}

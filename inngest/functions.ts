@@ -4,6 +4,9 @@ import { GET as runCutNoticesRoute } from "@/app/api/cron/cut-notices/route";
 import { GET as runPlanPricingRoute } from "@/app/api/cron/plan-pricing/route";
 import { GET as runTicketImageCleanupRoute } from "@/app/api/cron/ticket-image-cleanup/route";
 import { runCompanyContactExpiration } from "@/lib/company-contact-expiration";
+import {
+  runSubscriptionLifecycle as processSubscriptionLifecycle,
+} from "@/lib/subscription-lifecycle";
 import { inngest } from "./client";
 
 type CronRouteHandler = (request: Request) => Promise<Response>;
@@ -101,4 +104,23 @@ export const cleanUpTicketImages = inngest.createFunction(
       "clean-up-ticket-images",
       () => runCronRoute("ticket-image-cleanup", runTicketImageCleanupRoute),
     ),
+);
+
+export const runSubscriptionLifecycle = inngest.createFunction(
+  {
+    id: "subscription-lifecycle",
+    triggers: [cron("0 5 * * *")],
+  },
+  async ({ step }) => {
+    const result = await step.run(
+      "send-plan-notices-and-delete-expired-companies",
+      processSubscriptionLifecycle,
+    );
+    if (result.failures > 0) {
+      throw new Error(
+        `Subscription lifecycle job failed for ${result.failures} operation(s).`,
+      );
+    }
+    return result;
+  },
 );

@@ -23,6 +23,15 @@ enum PlanPriceChangeTargetMode {
   SELECTED
 }
 
+enum CompanySubscriptionNoticeStage {
+  REMAINING_25_PERCENT
+  REMAINING_10_PERCENT
+  REMAINING_5_PERCENT
+  FINAL_PLAN_DAY
+  PENULTIMATE_DELETION_DAY
+  FINAL_DELETION_DAY
+}
+
 model ScheduledPlanPriceChange {
   id                     String                  @id @default(cuid())
   newPriceMzn            Decimal                 @db.Decimal(12, 2)
@@ -217,9 +226,24 @@ model Company {
   contracts  Contract[]
   cutNotices CutNotice[]
   cutOrders  CutOrder[]
+  subscriptionNotices CompanySubscriptionNotice[]
 
   @@index([referredByCompanyId])
   @@index([contactInvalidSince])
+}
+
+model CompanySubscriptionNotice {
+  id        String                         @id @default(cuid())
+  companyId String
+  company   Company                        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  stage     CompanySubscriptionNoticeStage
+  recipient String
+  sentAt    DateTime?
+  createdAt DateTime                       @default(now())
+
+  @@unique([companyId, expiresAt, stage, recipient], map: "CompanySubscriptionNotice_dedupe_key")
+  @@index([expiresAt, stage])
 }
 
 ///////////////////////////////////////////////////////////
