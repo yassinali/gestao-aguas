@@ -35,15 +35,18 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
-## Company contact cleanup
+## Scheduled jobs
 
-The hourly cleanup for companies with invalid NUIT or phone numbers runs through
-Inngest, not Vercel Cron. In Inngest, sync the deployed endpoint
-`https://<your-domain>/api/inngest` and configure `INNGEST_SIGNING_KEY` in the
-Vercel project environment variables. The function runs once per hour and
-deletes a company only after its three-day correction period has expired.
+Scheduled work runs through Inngest; there are no Vercel Cron jobs. Sync the
+deployed endpoint `https://<your-domain>/api/inngest` in Inngest and configure
+`INNGEST_SIGNING_KEY` and `CRON_SECRET` in the deployment environment. The
+daily billing, cut-notice, and plan-pricing jobs run at 22:00 UTC
+(00:00 Africa/Maputo); ticket image cleanup runs at 23:00 UTC. Company contact
+expiration runs hourly. Billing checks invoices after their configured due
+date, applies the configured late-fee percentage once, and creates estimated
+invoices on each company's configured billing day.
 
-For local development, start the Inngest Dev Server with
+For local development, configure `CRON_SECRET`, start the Inngest Dev Server with
 `npx inngest-cli@latest dev` and run the app with `INNGEST_DEV=1`.
 
 ## Marketing email campaigns
