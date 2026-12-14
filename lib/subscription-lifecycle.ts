@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {
   getSubscriptionExpiry,
@@ -108,6 +108,33 @@ async function sendNoticeOnce({
       `${company.id}:${expiresAt.toISOString()}:${stage}:${recipient.email}`,
     )
     .digest("hex");
+  const feedbackRequest =
+    stage === "REMAINING_25_PERCENT"
+      ? await prisma.companySubscriptionFeedbackRequest.upsert({
+          where: {
+            companyId_planExpiresAt_recipientEmail: {
+              companyId: company.id,
+              planExpiresAt: expiresAt,
+              recipientEmail: recipient.email,
+            },
+          },
+          create: {
+            companyId: company.id,
+            companyName: company.name,
+            recipientEmail: recipient.email,
+            recipientName: recipient.name,
+            planType: planType === "trial" ? "TRIAL" : "PAID",
+            planExpiresAt: expiresAt,
+            token: randomBytes(32).toString("hex"),
+          },
+          update: {
+            companyName: company.name,
+            recipientName: recipient.name,
+            planType: planType === "trial" ? "TRIAL" : "PAID",
+          },
+          select: { token: true },
+        })
+      : null;
 
   await sendSubscriptionNoticeEmail({
     to: recipient.email,
@@ -119,6 +146,7 @@ async function sendNoticeOnce({
     deletionAt,
     inactive: recipient.inactive,
     idempotencyKey,
+    feedbackToken: feedbackRequest?.token,
   });
 
   await prisma.companySubscriptionNotice.update({

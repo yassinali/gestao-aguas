@@ -32,6 +32,11 @@ enum CompanySubscriptionNoticeStage {
   FINAL_DELETION_DAY
 }
 
+enum CompanySubscriptionPlanType {
+  TRIAL
+  PAID
+}
+
 model ScheduledPlanPriceChange {
   id                     String                  @id @default(cuid())
   newPriceMzn            Decimal                 @db.Decimal(12, 2)
@@ -227,6 +232,7 @@ model Company {
   cutNotices CutNotice[]
   cutOrders  CutOrder[]
   subscriptionNotices CompanySubscriptionNotice[]
+  subscriptionFeedbackRequests CompanySubscriptionFeedbackRequest[]
 
   @@index([referredByCompanyId])
   @@index([contactInvalidSince])
@@ -244,6 +250,26 @@ model CompanySubscriptionNotice {
 
   @@unique([companyId, expiresAt, stage, recipient], map: "CompanySubscriptionNotice_dedupe_key")
   @@index([expiresAt, stage])
+}
+
+model CompanySubscriptionFeedbackRequest {
+  id              String                     @id @default(cuid())
+  companyId       String
+  company         Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyName     String
+  recipientEmail  String
+  recipientName   String
+  planType        CompanySubscriptionPlanType
+  planExpiresAt   DateTime
+  token           String                     @unique
+  rating          Int?
+  response        String?                    @db.Text
+  submittedAt     DateTime?
+  emailSentAt     DateTime?
+  createdAt       DateTime                   @default(now())
+
+  @@unique([companyId, planExpiresAt, recipientEmail], map: "CompanySubscriptionFeedbackRequest_invitation_key")
+  @@index([submittedAt, emailSentAt])
 }
 
 ///////////////////////////////////////////////////////////

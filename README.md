@@ -49,10 +49,11 @@ Subscription lifecycle notices run daily at 07:00 Africa/Maputo. They cover
 25%, 10%, and 5% remaining in the 15-day trial or 30-day paid plan, the final
 plan day, the day before deletion, and the final deletion day. The job checks
 recent administrator/cashier access over the last three days to tailor the
-feedback request. Expired company accounts and their associated data are
-permanently deleted once 48 hours have passed after expiry, after the final
-warning email succeeds. Deletion occurs on the first 07:00 Africa/Maputo run
-after the full 48-hour grace period.
+feedback request. The 25% reminder links to a one-time public opinion form;
+submissions are forwarded to `mozsoftware@gmail.com`. Expired company accounts
+and their associated data are permanently deleted once 48 hours have passed
+after expiry, after the final warning email succeeds. Deletion occurs on the
+first 07:00 Africa/Maputo run after the full 48-hour grace period.
 
 Apply the Prisma migration before deploying the new subscription lifecycle job.
 

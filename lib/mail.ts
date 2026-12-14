@@ -237,6 +237,7 @@ interface SendSubscriptionNoticeParams {
   deletionAt: Date;
   inactive: boolean;
   idempotencyKey: string;
+  feedbackToken?: string;
 }
 
 export async function sendSubscriptionNoticeEmail({
@@ -249,6 +250,7 @@ export async function sendSubscriptionNoticeEmail({
   deletionAt,
   inactive,
   idempotencyKey,
+  feedbackToken,
 }: SendSubscriptionNoticeParams) {
   const from =
     process.env.RESEND_SUBSCRIPTION_FROM_EMAIL ??
@@ -257,6 +259,14 @@ export async function sendSubscriptionNoticeEmail({
   const safeCustomerName = escapeHtml(customerName);
   const safeCompanyName = escapeHtml(companyName);
   const safeSignInUrl = escapeHtml(getAppUrl());
+  if (stage === "REMAINING_25_PERCENT" && !feedbackToken) {
+    throw new Error("O convite para deixar opinião não foi criado.");
+  }
+  const feedbackUrl =
+    stage === "REMAINING_25_PERCENT" && feedbackToken
+      ? getAppUrl(`/feedback/${feedbackToken}`)
+      : null;
+  const safeFeedbackUrl = feedbackUrl ? escapeHtml(feedbackUrl) : null;
   const planLabel =
     planType === "trial" ? "período de teste gratuito" : "plano pago";
   const formatDate = (date: Date) =>
@@ -300,11 +310,11 @@ export async function sendSubscriptionNoticeEmail({
   }[stage];
 
   const feedback = inactive
-    ? `Notámos que não houve acessos recentes à conta da sua empresa. A plataforma não correspondeu às suas expectativas? Responda a esta mensagem e diga-nos o que podemos melhorar ou que apoio podemos prestar para ajudar a sua equipa a voltar a aceder.`
-    : `A sua opinião é importante para nós. Como avalia a sua experiência com a AquaFlow e o que poderíamos melhorar? Responda a esta mensagem; teremos todo o gosto em ouvir as suas sugestões.`;
+    ? `Notámos que não houve acessos recentes à conta da sua empresa. A plataforma não correspondeu às suas expectativas? Conte-nos no formulário de opinião o que podemos melhorar ou que apoio podemos prestar para ajudar a sua equipa a voltar a aceder.`
+    : `A sua opinião é importante para nós. Como avalia a sua experiência com a AquaFlow e o que poderíamos melhorar? Partilhe as suas sugestões através do nosso formulário.`;
   const feedbackHtml =
-    stage === "REMAINING_25_PERCENT"
-      ? `<p>${escapeHtml(feedback)}</p>`
+    stage === "REMAINING_25_PERCENT" && safeFeedbackUrl
+      ? `<p>${escapeHtml(feedback)}</p><p style="margin: 24px 0;"><a href="${safeFeedbackUrl}" style="display: inline-block; padding: 12px 20px; border-radius: 6px; background: #e8f3ed; color: #176b4d; text-decoration: none; font-weight: bold;">Deixar a minha opinião</a></p>`
       : "";
   const safeIntro = messages.intro;
   const deletionWarning = `Se o plano não for renovado, a conta e os dados associados serão eliminados permanentemente em ${finalDeletionDate}. Depois da eliminação, não será possível recuperar os dados.`;
@@ -344,6 +354,7 @@ export async function sendSubscriptionNoticeEmail({
       `Exmo(a). ${customerName},`,
       messages.intro.replaceAll(safeCompanyName, companyName),
       ...(stage === "REMAINING_25_PERCENT" ? [feedback] : []),
+      ...(feedbackUrl ? [`Deixar a sua opinião: ${feedbackUrl}`] : []),
       `Empresa: ${companyName}`,
       `Plano: ${planLabel}`,
       `Data de término: ${expiryDate}`,
@@ -352,14 +363,89 @@ export async function sendSubscriptionNoticeEmail({
       `Recebeu esta mensagem porque este endereço está registado na plataforma AquaFlow e associado à conta da sua empresa.`,
       emailFooterText(),
     ].join("\n\n"),
-  }, {
-    idempotencyKey,
-  });
+  }, { idempotencyKey });
 
   if (error) {
     throw new Error(
       `Falha ao enviar aviso de fim de plano: ${error.message}`,
     );
+  }
+
+  return data;
+}
+
+interface SendSubscriptionFeedbackParams {
+  companyName: string;
+  recipientName: string;
+  recipientEmail: string;
+  planType: "TRIAL" | "PAID";
+  planExpiresAt: Date;
+  rating: number;
+  response: string;
+  idempotencyKey: string;
+}
+
+export async function sendSubscriptionFeedbackEmail({
+  companyName,
+  recipientName,
+  recipientEmail,
+  planType,
+  planExpiresAt,
+  rating,
+  response,
+  idempotencyKey,
+}: SendSubscriptionFeedbackParams) {
+  const from =
+    process.env.RESEND_SUBSCRIPTION_FROM_EMAIL ??
+    process.env.RESEND_FROM_EMAIL ??
+    "AquaFlow <faturas@mail.aquaflowmz.space>";
+  const safeCompanyName = escapeHtml(companyName);
+  const safeRecipientName = escapeHtml(recipientName);
+  const safeRecipientEmail = escapeHtml(recipientEmail);
+  const safeResponse = escapeHtml(response);
+  const planLabel =
+    planType === "TRIAL" ? "Período de teste gratuito" : "Plano pago";
+  const expiryDate = new Intl.DateTimeFormat("pt-MZ", {
+    dateStyle: "long",
+    timeZone: "Africa/Maputo",
+  }).format(planExpiresAt);
+
+  const { data, error } = await resend.emails.send({
+    from,
+    to: "mozsoftware@gmail.com",
+    replyTo: supportEmail,
+    subject: "Nova opinião de cliente AquaFlow",
+    html: `
+      <div style="max-width: 640px; margin: 0 auto; padding: 32px 24px; font-family: Arial, sans-serif; line-height: 1.65; color: #1f2937; background: #ffffff;">
+        <div style="border-top: 5px solid #176b4d; padding-top: 24px;">
+          <p style="margin: 0 0 8px; color: #176b4d; font-size: 13px; font-weight: bold; letter-spacing: 1px;">AQUAFLOW</p>
+          <h1 style="margin: 0 0 20px; color: #123b2d; font-size: 24px;">Nova opinião recebida</h1>
+          <p>Foi submetida uma opinião através do formulário da plataforma.</p>
+          <div style="margin: 24px 0; padding: 16px 18px; border: 1px solid #dce8e2; border-radius: 8px; background: #f6faf8;">
+            <p><strong>Empresa:</strong> ${safeCompanyName}</p>
+            <p><strong>Contacto:</strong> ${safeRecipientName} (${safeRecipientEmail})</p>
+            <p><strong>Plano:</strong> ${escapeHtml(planLabel)}</p>
+            <p><strong>Data de término:</strong> ${escapeHtml(expiryDate)}</p>
+            <p><strong>Avaliação:</strong> ${rating}/5</p>
+          </div>
+          <h2 style="font-size: 18px; color: #123b2d;">Comentário</h2>
+          <p style="white-space: pre-wrap;">${safeResponse}</p>
+        </div>
+      </div>
+    `,
+    text: [
+      "Nova opinião recebida através da plataforma AquaFlow.",
+      `Empresa: ${companyName}`,
+      `Contacto: ${recipientName} (${recipientEmail})`,
+      `Plano: ${planLabel}`,
+      `Data de término: ${expiryDate}`,
+      `Avaliação: ${rating}/5`,
+      `Comentário:\n${response}`,
+    ].join("\n\n"),
+  }, { idempotencyKey });
+
+  if (error) {
+    throw new Error(`Falha ao encaminhar a opinião da AquaFlow: ${error.message}`);
   }
 
   return data;
