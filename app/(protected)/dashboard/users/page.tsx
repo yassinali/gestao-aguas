@@ -46,7 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Edit, Trash2, Ban, CircleCheck } from "lucide-react";
+import { Plus, Edit, Trash2, Ban, CircleCheck, Search } from "lucide-react";
 import { toast } from "sonner";
 import { isValidEmail } from "@/lib/email";
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy";
@@ -66,6 +66,7 @@ interface User {
 export default function UsersPage() {
   const { data: session } = useSessionData();
   const [users, setUsers] = useState<User[]>([]);
+  const [userSearch, setUserSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -281,6 +282,14 @@ export default function UsersPage() {
   const activeAdminCount = users.filter(
     (user) => user.role === "ADMIN" && user.isActive,
   ).length;
+  const filteredUsers = users.filter((user) => {
+    const query = userSearch.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      user.name.toLocaleLowerCase().includes(query) ||
+      user.email.toLocaleLowerCase().includes(query)
+    );
+  });
   const isEditingOwnAccount = editingUser?.id === session?.user.id;
 
   return (
@@ -520,15 +529,26 @@ export default function UsersPage() {
         <CardHeader>
           <CardTitle>Todos os Utilizadores</CardTitle>
           <CardDescription>Lista de administradores e caixas</CardDescription>
+          <div className="relative mt-3 max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-medium" />
+            <Input
+              value={userSearch}
+              onChange={(event) => setUserSearch(event.target.value)}
+              placeholder="Pesquisar por nome ou email..."
+              className="pl-9"
+            />
+          </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="text-center py-8 text-neutral-medium">
               A carregar utilizadores...
             </div>
-          ) : users.length === 0 ? (
+          ) : filteredUsers.length === 0 ? (
             <div className="text-center py-8 text-neutral-medium">
-              Nenhum utilizador encontrado
+              {users.length === 0
+                ? "Nenhum utilizador encontrado"
+                : "Nenhum utilizador corresponde à pesquisa"}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -544,7 +564,7 @@ export default function UsersPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users.map((user) => {
+                  {filteredUsers.map((user) => {
                     const isCurrentUser = user.id === session?.user.id;
                     const isLastAdmin =
                       user.role === "ADMIN" && activeAdminCount <= 1;

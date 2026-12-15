@@ -53,6 +53,11 @@ export async function GET(request: Request) {
         payments: {
           select: { amount: true },
         },
+        contract: {
+          select: {
+            client: { select: { name: true } },
+          },
+        },
       },
       orderBy: {
         issuanceDate: "desc",
@@ -60,11 +65,12 @@ export async function GET(request: Request) {
     })
 
     return NextResponse.json({
-      invoices: invoices.map(({ payments, ...invoice }) => {
+      invoices: invoices.map(({ payments, contract, ...invoice }) => {
         const totalAmount = invoice.totalAmount.plus(invoice.lateFeeAmount)
         const totalPaid = payments.reduce((sum, payment) => sum + Number(payment.amount), 0)
         return {
           ...invoice,
+          clientName: contract.client.name,
           totalAmount,
           remainingAmount: Math.max(0, Number(totalAmount) - totalPaid),
         }

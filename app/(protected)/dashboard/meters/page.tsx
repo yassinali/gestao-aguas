@@ -42,6 +42,7 @@ import {
   ChevronRight,
   Edit,
   ExternalLink,
+  Search,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -101,6 +102,7 @@ export default function MetersPage() {
   });
   const [filterStatus, setFilterStatus] =
     useState<MeterFilterStatus>("all");
+  const [meterSearch, setMeterSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
   const fetchMeters = useCallback(async () => {
@@ -196,13 +198,20 @@ export default function MetersPage() {
   const filteredMeters = useMemo(
     () =>
       meters.filter((meter) => {
-        if (filterStatus === "all") return true;
-        if (filterStatus === "active") {
-          return meter.isCurrentMeter && meter.status === "ACTIVE";
-        }
-        return !meter.isCurrentMeter;
+        const query = meterSearch.trim().toLocaleLowerCase();
+        const matchesSearch =
+          !query ||
+          meter.meterNumber.toLocaleLowerCase().includes(query) ||
+          meter.serialNumber.toLocaleLowerCase().includes(query) ||
+          meter.contract?.client?.name.toLocaleLowerCase().includes(query);
+        const matchesStatus =
+          filterStatus === "all" ||
+          (filterStatus === "active"
+            ? meter.isCurrentMeter && meter.status === "ACTIVE"
+            : !meter.isCurrentMeter);
+        return matchesSearch && matchesStatus;
       }),
-    [filterStatus, meters],
+    [filterStatus, meterSearch, meters],
   );
   const activeMeterCount = meters.filter(
     (meter) => meter.isCurrentMeter && meter.status === "ACTIVE",
@@ -264,6 +273,18 @@ export default function MetersPage() {
         >
           Histórico ({meters.filter((m) => !m.isCurrentMeter).length})
         </Button>
+      </div>
+      <div className="relative w-full max-w-md">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-medium" />
+        <Input
+          value={meterSearch}
+          onChange={(event) => {
+            setMeterSearch(event.target.value);
+            setCurrentPage(1);
+          }}
+          placeholder="Pesquisar por cliente ou nº de contador..."
+          className="pl-9"
+        />
       </div>
 
       <Card>

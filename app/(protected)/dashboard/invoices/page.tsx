@@ -26,8 +26,9 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { FileText, ChevronLeft, ChevronRight, Ban } from "lucide-react";
+import { FileText, ChevronLeft, ChevronRight, Ban, Search } from "lucide-react";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { InvoicePDFButton } from "@/components/invoice-pdf-button";
 import {
@@ -114,6 +115,7 @@ export default function InvoicesHistoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] =
     useState<InvoiceStatusFilter>("UNPAID");
+  const [invoiceSearch, setInvoiceSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [summary, setSummary] = useState<InvoiceSummary | null>(null);
   const [isUrlInitialized, setIsUrlInitialized] = useState(false);
@@ -290,17 +292,22 @@ export default function InvoicesHistoryPage() {
   const filteredInvoices = useMemo(
     () =>
       invoices.filter((invoice) => {
+        const query = invoiceSearch.trim().toLocaleLowerCase();
+        const matchesSearch =
+          !query ||
+          invoice.invoiceNumber.toLocaleLowerCase().includes(query) ||
+          invoice.contract.client.name.toLocaleLowerCase().includes(query);
         if (statusFilter === "UNPAID") {
-          return invoice.status === "PENDING" || invoice.status === "OVERDUE";
+          return matchesSearch && (invoice.status === "PENDING" || invoice.status === "OVERDUE");
         }
-        if (statusFilter === "ALL") return true;
+        if (statusFilter === "ALL") return matchesSearch;
         if (statusFilter === "PENDING") {
-          return invoice.status === "PENDING" && !invoice.isOverdue;
+          return matchesSearch && invoice.status === "PENDING" && !invoice.isOverdue;
         }
-        if (statusFilter === "OVERDUE") return invoice.isOverdue;
-        return invoice.status === statusFilter;
+        if (statusFilter === "OVERDUE") return matchesSearch && invoice.isOverdue;
+        return matchesSearch && invoice.status === statusFilter;
       }),
-    [invoices, statusFilter],
+    [invoiceSearch, invoices, statusFilter],
   );
   const totalPages = Math.ceil(filteredInvoices.length / INVOICE_PAGE_SIZE);
   const visibleInvoices = filteredInvoices.slice(
@@ -405,7 +412,7 @@ export default function InvoicesHistoryPage() {
       </div>
 
       {/* Filter */}
-      <div className="flex gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row">
         <div className="w-48">
           <Select
             value={statusFilter}
@@ -423,6 +430,19 @@ export default function InvoicesHistoryPage() {
               <SelectItem value="CANCELED">Canceladas</SelectItem>
             </SelectContent>
           </Select>
+        </div>
+        <div className="relative w-full max-w-md">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-medium" />
+          <Input
+            value={invoiceSearch}
+            onChange={(event) => {
+              setInvoiceSearch(event.target.value);
+              setCurrentPage(1);
+              updateInvoicesUrl(statusFilter, 1);
+            }}
+            placeholder="Pesquisar por cliente ou nº de factura..."
+            className="pl-9"
+          />
         </div>
       </div>
 

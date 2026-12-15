@@ -4,10 +4,11 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Eye, Download, AlertCircle, CheckCircle, Loader2, ChevronLeft, ChevronRight } from "lucide-react"
+import { Eye, Download, AlertCircle, CheckCircle, Loader2, ChevronLeft, ChevronRight, Search } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
@@ -17,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 interface Invoice {
   id: string
   invoiceNumber: string
+  clientName: string
   currentReading: number
   consumption: number
   billedConsumption: number
@@ -86,6 +88,7 @@ export default function MyInvoicesPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [statusFilter, setStatusFilter] = useState<InvoiceFilter>("ALL")
+  const [invoiceSearch, setInvoiceSearch] = useState("")
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
@@ -165,6 +168,11 @@ export default function MyInvoicesPage() {
 
   const filteredInvoices = invoices.filter((invoice) => {
     const { isPaid, isPartial, isOverdue } = getInvoicePaymentState(invoice)
+    const query = invoiceSearch.trim().toLocaleLowerCase()
+    const matchesSearch =
+      !query ||
+      invoice.invoiceNumber.toLocaleLowerCase().includes(query) ||
+      invoice.clientName.toLocaleLowerCase().includes(query)
     const matchesStatus =
       statusFilter === "ALL" ||
       (statusFilter === "PAID" && isPaid) ||
@@ -174,6 +182,7 @@ export default function MyInvoicesPage() {
     const issueDate = getLocalDateInputValue(invoice.issuanceDate)
     return (
       matchesStatus &&
+      matchesSearch &&
       (!dateFrom || issueDate >= dateFrom) &&
       (!dateTo || issueDate <= dateTo)
     )
@@ -341,6 +350,22 @@ export default function MyInvoicesPage() {
               <CardDescription>Lista completa das suas facturas de fornecimento de água</CardDescription>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+              <div className="space-y-1">
+                <label htmlFor="invoice-search" className="text-sm font-medium">Pesquisar</label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                  <Input
+                    id="invoice-search"
+                    value={invoiceSearch}
+                    onChange={(event) => {
+                      setInvoiceSearch(event.target.value)
+                      setCurrentPage(1)
+                    }}
+                    placeholder="Nome ou nº de factura"
+                    className="pl-9"
+                  />
+                </div>
+              </div>
               <div className="space-y-1">
                 <label htmlFor="invoice-status-filter" className="text-sm font-medium">Estado</label>
                 <Select

@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Check, ChevronsUpDown, Plus } from "lucide-react";
+import { AlertCircle, Check, ChevronsUpDown, Plus, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { toast } from "sonner";
@@ -91,6 +91,7 @@ export default function PaymentsPage() {
   const { data: session } = useSessionData();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [paymentSearch, setPaymentSearch] = useState("");
   const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
@@ -239,6 +240,14 @@ export default function PaymentsPage() {
     const today = new Date();
     return paymentDate.toDateString() === today.toDateString();
   }).length;
+  const filteredPayments = payments.filter((payment) => {
+    const query = paymentSearch.trim().toLocaleLowerCase();
+    return (
+      !query ||
+      payment.client.name.toLocaleLowerCase().includes(query) ||
+      payment.invoice.invoiceNumber.toLocaleLowerCase().includes(query)
+    );
+  });
 
   return (
     <div className="p-8 space-y-6">
@@ -573,6 +582,15 @@ export default function PaymentsPage() {
         <CardHeader>
           <CardTitle>Pagamentos Recentes</CardTitle>
           <CardDescription>Últimos pagamentos registados</CardDescription>
+          <div className="relative mt-3 max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-medium" />
+            <Input
+              value={paymentSearch}
+              onChange={(event) => setPaymentSearch(event.target.value)}
+              placeholder="Pesquisar por cliente ou nº de factura..."
+              className="pl-9"
+            />
+          </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -584,6 +602,10 @@ export default function PaymentsPage() {
                 Nenhum pagamento registado ainda
               </AlertDescription>
             </Alert>
+          ) : filteredPayments.length === 0 ? (
+            <div className="py-8 text-center text-neutral-medium">
+              Nenhum pagamento corresponde à pesquisa.
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
@@ -599,7 +621,7 @@ export default function PaymentsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {payments.map((payment) => (
+                  {filteredPayments.map((payment) => (
                     <TableRow key={payment.id}>
                       <TableCell className="font-medium">
                         {payment.receiptNumber}
