@@ -70,7 +70,7 @@ export function InvoicePDFButton({
   // -----------------------------
   // Handler para FACTURA
   // -----------------------------
-  const handleDownloadInvoice = async () => {
+  const handleDownloadInvoice = async (format: "a4" | "thermal") => {
     if (isPaid) return
 
     const printWindow = window.open("", "_blank");
@@ -82,7 +82,9 @@ export function InvoicePDFButton({
     try {
       setIsLoadingFactura(true)
 
-      const response = await fetch(`/api/admin/invoices/pdf?invoiceId=${invoiceId}`)
+      const response = await fetch(
+        `/api/admin/invoices/pdf?invoiceId=${encodeURIComponent(invoiceId)}&format=${format}`,
+      )
 
       if (!response.ok) {
         const result = await response.json().catch(() => null);
@@ -103,7 +105,11 @@ export function InvoicePDFButton({
       printWindow.focus()
       printWindow.print()
 
-      toast.success("Factura carregada para impressão")
+      toast.success(
+        format === "thermal"
+          ? "Factura térmica carregada para impressão"
+          : "Factura A4 carregada para impressão",
+      )
     } catch (error) {
       console.error("Erro ao gerar PDF:", error)
       printWindow.close()
@@ -339,26 +345,37 @@ export function InvoicePDFButton({
               tabIndex={0}
               className={`inline-flex ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
             >
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleDownloadInvoice}
-                disabled={isLoadingFactura || isPaid}
-                className={`gap-2 bg-transparent ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
-                aria-label={`Descarregar factura ${invoiceNumber} em PDF`}
-              >
-                {isLoadingFactura
-                  ? <Loader2 className="w-4 h-4 animate-spin" />
-                  : <Download className="w-4 h-4" />
-                }
-                <span className="hidden sm:inline">Factura</span>
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isLoadingFactura || isPaid}
+                    className={`gap-2 bg-transparent ${isPaid ? "cursor-not-allowed" : "cursor-pointer"}`}
+                    aria-label={`Escolher formato para imprimir a factura ${invoiceNumber}`}
+                  >
+                    {isLoadingFactura
+                      ? <Loader2 className="w-4 h-4 animate-spin" />
+                      : <Download className="w-4 h-4" />
+                    }
+                    <span className="hidden sm:inline">Factura</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => void handleDownloadInvoice("a4")}>
+                    Imprimir factura A4
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handleDownloadInvoice("thermal")}>
+                    Imprimir factura térmica (58 mm)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </span>
           </TooltipTrigger>
           <TooltipContent>
             {isPaid
               ? "Esta factura já foi paga ou cancelada e não pode ser descarregada."
-              : "Descarregar factura como PDF"}
+              : "Escolher o formato para imprimir a factura"}
           </TooltipContent>
         </Tooltip>
       )}

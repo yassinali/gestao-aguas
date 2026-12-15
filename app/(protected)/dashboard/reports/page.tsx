@@ -34,6 +34,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
@@ -132,6 +138,154 @@ function formatCutOperationDate(value: string) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function escapeHtml(value: string | number | null | undefined) {
+  return String(value ?? "—").replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+}
+
+function formatThermalCutDate(value: string | Date) {
+  return new Date(value).toLocaleString("pt-MZ", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Maputo",
+  });
+}
+
+function createThermalCutOperationHtml({
+  companyName,
+  companyLogo,
+  title,
+  reference,
+  clientName,
+  clientAddress,
+  clientPhone,
+  contractNumber,
+  meterNumber,
+  issuedAt,
+  printedAt,
+  printedBy,
+  message,
+  details,
+  note,
+}: {
+  companyName: string;
+  companyLogo: string | null;
+  title: string;
+  reference: string;
+  clientName: string;
+  clientAddress: string;
+  clientPhone?: string;
+  contractNumber: number | null;
+  meterNumber: string;
+  issuedAt: string;
+  printedAt: Date;
+  printedBy: string;
+  message: string;
+  details?: Array<{ label: string; value: string }>;
+  note?: string;
+}) {
+  const logo = companyLogo
+    ? `<img class="logo" src="${escapeHtml(companyLogo)}" alt="">`
+    : "";
+  const detailMarkup = details?.length
+    ? `<section class="details">${details
+        .map(
+          ({ label, value }) =>
+            `<p><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</p>`,
+        )
+        .join("")}</section>`
+    : "";
+
+  return `<!doctype html>
+    <html lang="pt">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${escapeHtml(title)} - ${escapeHtml(reference)}</title>
+        <style>
+          @page { size: 58mm auto; margin: 0; }
+          * { box-sizing: border-box; }
+          html, body { width: 58mm; margin: 0; padding: 0; }
+          body { color: #111; font: 10px/1.4 Arial, sans-serif; }
+          main { width: 58mm; padding: 4mm; overflow-wrap: anywhere; }
+          header { text-align: center; }
+          .logo { display: block; max-width: 28mm; max-height: 16mm; object-fit: contain; margin: 0 auto 2mm; }
+          h1 { margin: 0; font-size: 13px; text-transform: uppercase; }
+          h2 { margin: 3mm 0 1mm; font-size: 10px; }
+          .title { margin: 1mm 0; font-size: 11px; font-weight: 700; }
+          .reference { margin: 1mm 0 0; color: #555; }
+          hr { margin: 2.5mm 0; border: 0; border-top: 1px dashed #555; }
+          p { margin: 1.5mm 0; }
+          .message { white-space: pre-line; }
+          .details { border-top: 1px solid #aaa; border-bottom: 1px solid #aaa; padding: 1mm 0; }
+          .note { margin-top: 3mm; font-size: 8px; }
+          footer { margin-top: 3mm; text-align: center; font-size: 8px; }
+          @media screen { body { background: #eee; } main { margin: 10px auto; background: #fff; } }
+        </style>
+      </head>
+      <body>
+        <main>
+          <header>
+            ${logo}
+            <h1>${escapeHtml(companyName)}</h1>
+            <p class="title">${escapeHtml(title)}</p>
+            <p class="reference">${escapeHtml(reference)}</p>
+          </header>
+          <hr>
+          <section>
+            <p><strong>Cliente:</strong> ${escapeHtml(clientName)}</p>
+            ${clientAddress ? `<p><strong>Endereço:</strong> ${escapeHtml(clientAddress)}</p>` : ""}
+            ${clientPhone ? `<p><strong>Telefone:</strong> ${escapeHtml(clientPhone)}</p>` : ""}
+            <p><strong>Contrato:</strong> ${contractNumber === null ? "—" : escapeHtml(String(contractNumber).padStart(5, "0"))}</p>
+            <p><strong>Contador:</strong> ${escapeHtml(meterNumber)}</p>
+            <p><strong>Emitido em:</strong> ${escapeHtml(formatThermalCutDate(issuedAt))}</p>
+            <p><strong>Impresso em:</strong> ${escapeHtml(formatThermalCutDate(printedAt))}</p>
+            <p><strong>Impresso por:</strong> ${escapeHtml(printedBy)}</p>
+          </section>
+          <hr>
+          <h2>Detalhes</h2>
+          <p class="message">${escapeHtml(message)}</p>
+          ${detailMarkup}
+          ${note ? `<p class="note">${escapeHtml(note)}</p>` : ""}
+          <footer>${escapeHtml(companyName)}</footer>
+        </main>
+      </body>
+    </html>`;
+}
+
+async function printThermalHtml(printWindow: Window, html: string) {
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+  const logo = printWindow.document.querySelector<HTMLImageElement>(".logo");
+  if (logo && !logo.complete) {
+    await new Promise<void>((resolve, reject) => {
+      logo.addEventListener("load", () => resolve(), { once: true });
+      logo.addEventListener(
+        "error",
+        () => reject(new Error("Não foi possível carregar o logótipo da empresa.")),
+        { once: true },
+      );
+    });
+  }
+  if (logo?.complete && logo.naturalWidth === 0) {
+    throw new Error("Não foi possível carregar o logótipo da empresa.");
+  }
+  printWindow.focus();
+  printWindow.print();
 }
 
 function drawCutOperationMetadata(
@@ -893,7 +1047,7 @@ export default function ReportsPage() {
     }
   }
 
-  async function printNotice(notice: CutNotice) {
+  async function printNotice(notice: CutNotice, format: "a4" | "thermal") {
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast.error("Permita janelas pop-up para abrir o aviso.");
@@ -909,6 +1063,49 @@ export default function ReportsPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar os dados da empresa.");
       const companyLogo = await prepareLogoForPdf(result.company.logo);
+
+      if (format === "thermal") {
+        const automaticNotice = notice.source === "AUTOMATIC";
+        const message = automaticNotice
+          ? "Informamos formalmente que existem faturas de água vencidas associadas ao contrato e ao contador identificados neste aviso. Solicitamos a regularização do valor em dívida ou o contacto imediato com a empresa para esclarecimento e negociação."
+          : `Informamos que a presente comunicação constitui aviso formal de corte do abastecimento associado ao contrato indicado. ${notice.message?.trim() || "Solicitamos a regularização da situação pendente e o contacto com a empresa."}`;
+        await printThermalHtml(
+          printWindow,
+          createThermalCutOperationHtml({
+            companyName: result.company.name,
+            companyLogo,
+            title: "Aviso de corte",
+            reference: `Aviso ${notice.id.slice(-8).toUpperCase()}`,
+            clientName: notice.client.name,
+            clientAddress: notice.client.address,
+            clientPhone: notice.client.phone,
+            contractNumber: notice.contract?.contractNumber ?? null,
+            meterNumber: notice.meter?.meterNumber ?? "—",
+            issuedAt: notice.createdAt,
+            printedAt,
+            printedBy,
+            message,
+            details: automaticNotice
+              ? [
+                  {
+                    label: "Valor em dívida",
+                    value: `${notice.debtAmount.toLocaleString("pt-MZ", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })} MT`,
+                  },
+                  { label: "Facturas em atraso", value: String(notice.overdueInvoiceCount) },
+                  { label: "Dias em atraso", value: String(notice.overdueDays) },
+                ]
+              : undefined,
+            note: automaticNotice
+              ? "Este aviso não confirma o desligamento do serviço. Para informações, contacte a empresa."
+              : undefined,
+          }),
+        );
+        toast.success("Aviso térmico carregado para impressão");
+        return;
+      }
 
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({ unit: "mm", format: "a4" });
@@ -1103,7 +1300,7 @@ export default function ReportsPage() {
     }
   }
 
-  async function printCutOrder(order: CutOrder) {
+  async function printCutOrder(order: CutOrder, format: "a4" | "thermal") {
     const printWindow = window.open("", "_blank");
     if (!printWindow) {
       toast.error("Permita janelas pop-up para abrir a ordem de corte.");
@@ -1121,6 +1318,32 @@ export default function ReportsPage() {
         throw new Error(result.error || "Não foi possível carregar os dados da empresa.");
       }
       const companyLogo = await prepareLogoForPdf(result.company.logo);
+      if (format === "thermal") {
+        const professionalMessage =
+          `Ordem formal relativa ao contrato n.º ${String(order.contract.contractNumber).padStart(5, "0")} e ao contador n.º ${order.meter.meterNumber}. ` +
+          `Instruções: ${order.message} ` +
+          "A execução desta ordem depende da confirmação física do desligamento pelo responsável autorizado.";
+        await printThermalHtml(
+          printWindow,
+          createThermalCutOperationHtml({
+            companyName: result.company.name,
+            companyLogo,
+            title: "Ordem de corte",
+            reference: `Ordem ${order.id.slice(-8).toUpperCase()}`,
+            clientName: order.client.name,
+            clientAddress: order.client.address,
+            clientPhone: order.client.phone,
+            contractNumber: order.contract.contractNumber,
+            meterNumber: order.meter.meterNumber,
+            issuedAt: order.createdAt,
+            printedAt,
+            printedBy,
+            message: professionalMessage,
+          }),
+        );
+        toast.success("Ordem de corte térmica carregada para impressão");
+        return;
+      }
       const { jsPDF } = await import("jspdf");
       const pdf = new jsPDF({ unit: "mm", format: "a4" });
       const pageWidth = pdf.internal.pageSize.getWidth();
@@ -1675,17 +1898,29 @@ export default function ReportsPage() {
                           )}
                         </TableCell>
                         <TableCell className="space-x-2 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busyNoticeId === notice.id}
-                            onClick={() => void printNotice(notice)}
-                          >
-                            {busyNoticeId === notice.id
-                              ? <Loader2 className="h-4 w-4 animate-spin" />
-                              : <Printer className="h-4 w-4" />}
-                            <span className="sr-only">Imprimir aviso de {notice.client.name}</span>
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyNoticeId === notice.id}
+                                aria-label={`Escolher formato para imprimir aviso de ${notice.client.name}`}
+                              >
+                                {busyNoticeId === notice.id
+                                  ? <Loader2 className="h-4 w-4 animate-spin" />
+                                  : <Printer className="h-4 w-4" />}
+                                <span className="sr-only">Imprimir aviso de {notice.client.name}</span>
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => void printNotice(notice, "a4")}>
+                                Imprimir aviso A4
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void printNotice(notice, "thermal")}>
+                                Imprimir aviso térmico (58 mm)
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                           {notice.status === "PENDING" && (
                             <Button
                               size="sm"
@@ -1829,19 +2064,31 @@ export default function ReportsPage() {
                           )}
                         </TableCell>
                         <TableCell className="space-x-2 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={busyCutOrderId === order.id}
-                            onClick={() => void printCutOrder(order)}
-                          >
-                            {busyCutOrderId === order.id
-                              ? <Loader2 className="h-4 w-4 animate-spin" />
-                              : <Printer className="h-4 w-4" />}
-                            <span className="sr-only">
-                              Imprimir ordem de {order.client.name}
-                            </span>
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyCutOrderId === order.id}
+                                aria-label={`Escolher formato para imprimir ordem de ${order.client.name}`}
+                              >
+                                {busyCutOrderId === order.id
+                                  ? <Loader2 className="h-4 w-4 animate-spin" />
+                                  : <Printer className="h-4 w-4" />}
+                                <span className="sr-only">
+                                  Imprimir ordem de {order.client.name}
+                                </span>
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => void printCutOrder(order, "a4")}>
+                                Imprimir ordem A4
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void printCutOrder(order, "thermal")}>
+                                Imprimir ordem térmica (58 mm)
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                           {order.status === "PENDING" && (
                             <>
                               <Button

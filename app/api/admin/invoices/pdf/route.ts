@@ -39,6 +39,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const invoiceId = searchParams.get("invoiceId");
+    const format = searchParams.get("format") === "thermal" ? "thermal" : "a4";
     if (!invoiceId) {
       return NextResponse.json({ error: "invoiceId is required" }, { status: 400 });
     }
@@ -315,6 +316,46 @@ export async function GET(request: Request) {
               </div>`).join("")}
           </div>`
       : "";
+    const invoiceItemsMarkup =
+      format === "thermal"
+        ? `
+          <div class="thermal-items">
+            <article class="thermal-item">
+              <strong>Consumo cobrado nesta factura</strong>
+              <span>Quantidade: ${escapeHtml(formatQuantity(billedUnits))} m³ · Valor unitário: ${escapeHtml(formatMoney(unitPrice))} MT</span>
+              <strong>Total: ${escapeHtml(formatMoney(waterAmount))} MT</strong>
+            </article>
+            <article class="thermal-item">
+              <strong>Encargo mínimo</strong>
+              <span>Quantidade: 1 · Valor unitário: ${escapeHtml(formatMoney(baseCharge))} MT</span>
+              <strong>Total: ${escapeHtml(formatMoney(baseCharge))} MT</strong>
+            </article>
+          </div>`
+        : `
+          <table class="items-table">
+            <thead>
+              <tr>
+                <th>Descrição</th>
+                <th>Quantidade</th>
+                <th>Valor unitário</th>
+                <th>Valor total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Consumo cobrado nesta factura</td>
+                <td>${escapeHtml(formatQuantity(billedUnits))} m³</td>
+                <td>${escapeHtml(formatMoney(unitPrice))} MT</td>
+                <td>${escapeHtml(formatMoney(waterAmount))} MT</td>
+              </tr>
+              <tr>
+                <td>Encargo mínimo</td>
+                <td>1</td>
+                <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
+                <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
+              </tr>
+            </tbody>
+          </table>`;
 
     const html = `
       <!DOCTYPE html>
@@ -324,23 +365,23 @@ export async function GET(request: Request) {
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Factura ${escapeHtml(invoice.invoiceNumber)}</title>
         <style>
-          @page { size: A5 portrait; margin: 0; }
+          @page { size: ${format === "thermal" ? "58mm auto" : "A4 portrait"}; margin: 0; }
           * { box-sizing: border-box; }
           html, body { margin: 0; padding: 0; }
           body {
             background: #e8e8e8;
             color: #151515;
             font-family: Arial, Helvetica, sans-serif;
-            font-size: 8px;
+            font-size: ${format === "thermal" ? "9px" : "8px"};
             line-height: 1.3;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
           .sheet {
-            width: 148mm;
-            min-height: 210mm;
+            width: ${format === "thermal" ? "58mm" : "210mm"};
+            min-height: ${format === "thermal" ? "0" : "297mm"};
             margin: 12px auto;
-            padding: 6mm;
+            padding: ${format === "thermal" ? "4mm" : "10mm"};
             background: #fff;
             display: flex;
             flex-direction: column;
@@ -428,15 +469,35 @@ export async function GET(request: Request) {
           .footer { margin-top: 1mm; color: #555; text-align: center; font-size: 6px; }
           @media print {
             body { background: #fff; }
-            .sheet { width: 148mm; min-height: 210mm; margin: 0; }
+            .sheet { width: ${format === "thermal" ? "58mm" : "210mm"}; min-height: ${format === "thermal" ? "0" : "297mm"}; margin: 0; }
           }
           @media screen and (max-width: 600px) {
             .sheet { width: 100%; min-height: 100vh; margin: 0; padding: 5mm; }
           }
+          .thermal { gap: 2mm; }
+          .thermal .header { grid-template-columns: 1fr; gap: 2mm; min-height: 0; text-align: center; }
+          .thermal .company-brand { flex-direction: column; align-items: center; }
+          .thermal .company-logo { width: auto; max-width: 32mm; max-height: 16mm; }
+          .thermal .company-name { font-size: 12px; }
+          .thermal .company-details { font-size: 7px; }
+          .thermal .document-title { text-align: center; }
+          .thermal .document-title h1 { font-size: 17px; }
+          .thermal .invoice-code { margin-top: 2mm; padding: 1mm 2mm; font-size: 8px; }
+          .thermal .upper-grid, .thermal .footer-grid { grid-template-columns: 1fr; gap: 2mm; }
+          .thermal .client-panel { min-height: 0; }
+          .thermal .meta-grid, .thermal .installation-grid { grid-template-columns: 1fr 1fr; }
+          .thermal .reading-grid { grid-template-columns: 1fr; }
+          .thermal .amount-area { grid-template-columns: 1fr; gap: 2mm; }
+          .thermal-item { display: grid; gap: 1mm; padding: 2mm 1.5mm; border-bottom: 1px solid #bbb; font-size: 7px; overflow-wrap: anywhere; }
+          .thermal-item:last-child { border-bottom: 0; }
+          .thermal-item span { color: #444; }
+          .thermal .totals { gap: 1mm 2mm; font-size: 7px; }
+          .thermal .bottom-note, .thermal .reconciliation-panel { font-size: 7px; }
+          .thermal .bank-row { grid-template-columns: 1fr; }
         </style>
       </head>
       <body>
-        <main class="sheet">
+        <main class="sheet${format === "thermal" ? " thermal" : ""}">
           <header class="header">
             <div class="company-brand">
               ${companyLogo}
@@ -558,30 +619,7 @@ export async function GET(request: Request) {
           ${reconciliationMarkup}
 
           <section class="items-wrap">
-            <table class="items-table">
-              <thead>
-                <tr>
-                  <th>Descrição</th>
-                  <th>Quantidade</th>
-                  <th>Valor unitário</th>
-                  <th>Valor total</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Consumo cobrado nesta factura</td>
-                  <td>${escapeHtml(formatQuantity(billedUnits))} m³</td>
-                  <td>${escapeHtml(formatMoney(unitPrice))} MT</td>
-                  <td>${escapeHtml(formatMoney(waterAmount))} MT</td>
-                </tr>
-                <tr>
-                  <td>Encargo mínimo</td>
-                  <td>1</td>
-                  <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
-                  <td>${escapeHtml(formatMoney(baseCharge))} MT</td>
-                </tr>
-              </tbody>
-            </table>
+            ${invoiceItemsMarkup}
             <div class="amount-area">
               <div class="payment-note">
                 ${invoice.company.acceptBankTransfer

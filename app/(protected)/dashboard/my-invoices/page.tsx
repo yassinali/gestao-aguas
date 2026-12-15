@@ -14,6 +14,12 @@ import { useSessionData } from "@/lib/hooks/useSessionData"
 import { toast } from "sonner"
 import { isSuperAdminEmail } from "@/lib/super-admin"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
 interface Invoice {
   id: string
@@ -221,7 +227,10 @@ export default function MyInvoicesPage() {
     setIsDialogOpen(true)
   }
 
-  const handleDownloadInvoice = async (invoice: Invoice) => {
+  const handleDownloadInvoice = async (
+    invoice: Invoice,
+    format: "a4" | "thermal",
+  ) => {
     if (invoice.status === "PAID" || Number(invoice.remainingAmount) <= 0) {
       return
     }
@@ -235,7 +244,7 @@ export default function MyInvoicesPage() {
     setDownloadingInvoiceId(invoice.id)
     try {
       const response = await fetch(
-        `/api/admin/invoices/pdf?invoiceId=${encodeURIComponent(invoice.id)}`,
+        `/api/admin/invoices/pdf?invoiceId=${encodeURIComponent(invoice.id)}&format=${format}`,
       )
       if (!response.ok) {
         const result = await response.json().catch(() => null)
@@ -497,31 +506,42 @@ export default function MyInvoicesPage() {
                                   : "cursor-pointer"
                               }`}
                             >
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleDownloadInvoice(invoice)}
-                                disabled={
-                                  downloadingInvoiceId === invoice.id ||
-                                  getInvoicePaymentState(invoice).isPaid
-                                }
-                                aria-label={`Descarregar factura ${invoice.invoiceNumber}`}
-                                className={
-                                  getInvoicePaymentState(invoice).isPaid
-                                    ? "cursor-not-allowed"
-                                    : "cursor-pointer"
-                                }
-                              >
-                                {downloadingInvoiceId === invoice.id
-                                  ? <Loader2 className="w-4 h-4 animate-spin" />
-                                  : <Download className="w-4 h-4" />}
-                              </Button>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={
+                                      downloadingInvoiceId === invoice.id ||
+                                      getInvoicePaymentState(invoice).isPaid
+                                    }
+                                    aria-label={`Escolher formato para imprimir a factura ${invoice.invoiceNumber}`}
+                                    className={
+                                      getInvoicePaymentState(invoice).isPaid
+                                        ? "cursor-not-allowed"
+                                        : "cursor-pointer"
+                                    }
+                                  >
+                                    {downloadingInvoiceId === invoice.id
+                                      ? <Loader2 className="w-4 h-4 animate-spin" />
+                                      : <Download className="w-4 h-4" />}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem onSelect={() => void handleDownloadInvoice(invoice, "a4")}>
+                                    Imprimir factura A4
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => void handleDownloadInvoice(invoice, "thermal")}>
+                                    Imprimir factura térmica (58 mm)
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             </span>
                           </TooltipTrigger>
                           <TooltipContent>
                             {getInvoicePaymentState(invoice).isPaid
                               ? "Esta factura já foi paga e não pode ser descarregada."
-                              : "Descarregar factura"}
+                              : "Escolher o formato para imprimir a factura"}
                           </TooltipContent>
                         </Tooltip>
                       </TableCell>
