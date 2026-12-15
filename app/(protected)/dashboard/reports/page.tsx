@@ -1219,7 +1219,8 @@ export default function ReportsPage() {
         `Instruções: ${order.message} ` +
         "A execução desta ordem depende da confirmação física do desligamento pelo responsável autorizado.";
       const messageLines = pdf.splitTextToSize(professionalMessage, width - 16);
-      const firstPageLineLimit = 19;
+      const firstPageBoxTop = 168;
+      const firstPageLineLimit = Math.floor((255 - firstPageBoxTop - 13) / 4.8);
       const continuationLineLimit = 31;
       const messageChunks = [
         messageLines.slice(0, firstPageLineLimit),
@@ -1234,12 +1235,13 @@ export default function ReportsPage() {
         );
       }
 
+      drawHeader(false);
       messageChunks.forEach((lines, index) => {
         if (index > 0) {
           pdf.addPage();
           drawHeader(true);
         }
-        const boxTop = index === 0 ? 160 : 82;
+        const boxTop = index === 0 ? firstPageBoxTop : 82;
         pdf.setTextColor(104, 119, 114);
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(8);
