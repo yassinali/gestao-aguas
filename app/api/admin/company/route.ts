@@ -153,26 +153,8 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: MOZAMBIQUE_PHONE_ERROR }, { status: 400 })
     }
 
-    const isCorrectingContact = Boolean(
-      currentCompany &&
-        (currentCompany.contactInvalidSince ||
-          !isValidMozambiqueTaxId(currentCompany.taxId) ||
-          !isValidMozambiquePhone(currentCompany.phone)),
-    )
     const subscriptionError = await subscriptionWriteGuard(companyId, isSuperAdmin, true)
-    if (subscriptionError && !isCorrectingContact) return subscriptionError
-
-    if (subscriptionError && isCorrectingContact) {
-      const company = await prisma.company.update({
-        where: { id: companyId },
-        data: {
-          taxId: body.taxId.trim(),
-          phone: body.phone.trim(),
-          contactInvalidSince: null,
-        },
-      })
-      return NextResponse.json({ company, contactOnly: true })
-    }
+    if (subscriptionError) return subscriptionError
 
     const bankAccounts = body.bankAccounts === undefined
       ? normalizeBankAccounts(

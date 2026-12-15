@@ -60,6 +60,18 @@ export async function subscriptionWriteGuard(
   bypassSubscription = false,
   bypassContactCorrection = false,
 ) {
+  const status = await getSubscriptionStatus(companyId);
+
+  if (!status.requiresOnboarding && !status.active) {
+    return NextResponse.json(
+      {
+        error: "O plano expirou. Renove o plano para voltar a efectuar alterações.",
+        code: "SUBSCRIPTION_EXPIRED",
+      },
+      { status: 403 },
+    );
+  }
+
   if (!bypassContactCorrection && !bypassSubscription) {
     const contactCompliance = await getCompanyContactCompliance(companyId ?? null);
     if (contactCompliance.contactCorrectionRequired) {
@@ -75,8 +87,6 @@ export async function subscriptionWriteGuard(
   }
 
   if (bypassSubscription) return null;
-
-  const status = await getSubscriptionStatus(companyId);
 
   if (!status.requiresOnboarding && !status.settingsOnboardingCompleted) {
     return NextResponse.json(

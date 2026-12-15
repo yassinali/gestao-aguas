@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
-import { TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import {
+  subscriptionWriteGuard,
+  TRIAL_DURATION_DAYS,
+} from "@/lib/subscription";
 import { claimSignupPlanPrice } from "@/lib/plan-pricing";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import {
@@ -506,6 +509,8 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Apenas um administrador pode concluir esta configuração." }, { status: 403 });
     }
     const companyId = user.companyId;
+    const subscriptionError = await subscriptionWriteGuard(companyId, true);
+    if (subscriptionError) return subscriptionError;
 
     const result = await prisma.$transaction(async (transaction) => {
       const company = await transaction.company.findUnique({
