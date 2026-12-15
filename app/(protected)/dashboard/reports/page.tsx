@@ -87,8 +87,8 @@ type CutNotice = {
       isCurrentMeter: boolean;
     }[];
   };
-  contract: { id: string; contractNumber: number };
-  meter: { id: string; meterNumber: string; serialNumber: string };
+  contract: { id: string; contractNumber: number } | null;
+  meter: { id: string; meterNumber: string; serialNumber: string } | null;
 };
 
 type CutOrder = {
@@ -899,7 +899,7 @@ export default function ReportsPage() {
       pdf.setTextColor(104, 119, 114);
       pdf.setFontSize(9);
       pdf.text(
-        `Contrato n.º ${String(notice.contract.contractNumber).padStart(5, "0")} · Contador n.º ${notice.meter.meterNumber}`,
+        `Contrato n.º ${notice.contract ? String(notice.contract.contractNumber).padStart(5, "0") : "—"} · Contador n.º ${notice.meter?.meterNumber ?? "—"}`,
         margin,
         118,
       );
@@ -1551,8 +1551,12 @@ export default function ReportsPage() {
                       <TableRow key={notice.id}>
                         <TableCell className="font-medium">{notice.client.name}</TableCell>
                         <TableCell>{notice.client.phone}</TableCell>
-                        <TableCell>{String(notice.contract.contractNumber).padStart(5, "0")}</TableCell>
-                        <TableCell>{notice.meter.meterNumber}</TableCell>
+                        <TableCell>
+                          {notice.contract
+                            ? String(notice.contract.contractNumber).padStart(5, "0")
+                            : "—"}
+                        </TableCell>
+                        <TableCell>{notice.meter?.meterNumber ?? "—"}</TableCell>
                         <TableCell className="min-w-52">
                           <Badge variant={notice.source === "EXCEL_IMPORT" ? "outline" : "secondary"}>
                             {notice.source === "EXCEL_IMPORT"

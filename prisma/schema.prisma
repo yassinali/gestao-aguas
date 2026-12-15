@@ -537,10 +537,10 @@ model CutNotice {
   company             Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   clientId            String
   client              Client          @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  contractId          String
-  contract            Contract        @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  meterId             String
-  meter               Meter           @relation(fields: [meterId], references: [id], onDelete: Cascade)
+  contractId          String?
+  contract            Contract?       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  meterId             String?
+  meter               Meter?          @relation(fields: [meterId], references: [id], onDelete: Cascade)
   cycleKey            String
   source              CutNoticeSource @default(AUTOMATIC)
   message             String?
