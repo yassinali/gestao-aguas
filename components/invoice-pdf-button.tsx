@@ -158,7 +158,7 @@ export function InvoicePDFButton({
           estimatedForPeriod: string | null;
           lateFeeAmount: number | string;
           contract: { contractNumber: number };
-          meter: { zone: string | null } | null;
+          meter: { zone: string | null; meterNumber: string } | null;
         };
       }[] = paymentsData.payments;
       if (!Array.isArray(payments) || payments.length === 0) {
@@ -223,6 +223,8 @@ export function InvoicePDFButton({
               <p><strong>Recibo n.º:</strong> ${escapeHtml(payment.receiptNumber)}</p>
               <p><strong>Cliente:</strong> ${escapeHtml(payment.client.name)}</p>
               <p><strong>Código:</strong> ${escapeHtml(clientCode)}</p>
+              ${payment.invoice.contract.contractNumber ? `<p><strong>Contrato n.º:</strong> ${escapeHtml(String(payment.invoice.contract.contractNumber).padStart(5, "0"))}</p>` : ""}
+              ${payment.invoice.meter?.meterNumber ? `<p><strong>Contador n.º:</strong> ${escapeHtml(payment.invoice.meter.meterNumber)}</p>` : ""}
               ${payment.invoice.meter?.zone ? `<p><strong>Zona:</strong> ${escapeHtml(payment.invoice.meter.zone)}</p>` : ""}
               <p><strong>Referência:</strong> ${escapeHtml(period)}</p>
               <p><strong>Factura:</strong> ${escapeHtml(payment.invoice.invoiceNumber)}</p>

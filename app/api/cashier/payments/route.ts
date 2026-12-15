@@ -76,6 +76,7 @@ export async function GET(request: Request) {
             meter: {
               select: {
                 zone: true,
+                meterNumber: true,
               },
             },
           },

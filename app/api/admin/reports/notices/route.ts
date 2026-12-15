@@ -21,6 +21,8 @@ export async function GET(request: Request) {
     const notices = await prisma.cutNotice.findMany({
       where: { companyId },
       include: {
+        contract: { select: { id: true, contractNumber: true } },
+        meter: { select: { id: true, meterNumber: true, serialNumber: true } },
         client: {
           select: {
             id: true,
@@ -87,10 +89,11 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const clientId = typeof body.clientId === "string" ? body.clientId : "";
+    const meterId = typeof body.meterId === "string" ? body.meterId : "";
     const message = typeof body.message === "string" ? body.message.trim() : "";
-    if (!clientId || !message || message.length > 2000) {
+    if (!clientId || !meterId || !message || message.length > 2000) {
       return NextResponse.json(
-        { error: "Indique o cliente e uma mensagem até 2000 caracteres." },
+        { error: "Indique o cliente, o contador e uma mensagem até 2000 caracteres." },
         { status: 400 },
       );
     }
@@ -106,6 +109,8 @@ export async function POST(request: Request) {
           address: true,
           contracts: {
             select: {
+              id: true,
+              contractNumber: true,
               meters: {
                 where: { isCurrentMeter: true, status: "ACTIVE" },
                 select: {
@@ -130,11 +135,23 @@ export async function POST(request: Request) {
           status: 409 as const,
         };
       }
+      const selectedMeter = meters.find((meter) => meter.id === meterId);
+      const selectedContract = client.contracts.find((contract) =>
+        contract.meters.some((meter) => meter.id === meterId),
+      );
+      if (!selectedMeter || !selectedContract) {
+        return {
+          error: "Seleccione um contador activo deste cliente.",
+          status: 409 as const,
+        };
+      }
 
       const notice = await transaction.cutNotice.create({
         data: {
           companyId,
           clientId,
+          contractId: selectedContract.id,
+          meterId: selectedMeter.id,
           cycleKey: `MANUAL:${randomUUID()}`,
           source: "MANUAL",
           message,

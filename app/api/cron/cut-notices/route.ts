@@ -103,6 +103,7 @@ export async function GET(request: Request) {
             select: {
               id: true,
               dueDate: true,
+              contractId: true,
               meterId: true,
               totalAmount: true,
               lateFeeAmount: true,
@@ -215,6 +216,8 @@ export async function GET(request: Request) {
             data: {
               companyId: company.id,
               clientId: client.id,
+              contractId: noticeEligibleInvoice.invoice.contractId,
+              meterId: noticeEligibleInvoice.invoice.meterId,
               cycleKey: noticeEligibleInvoice.invoice.id,
               debtAmount: new Prisma.Decimal(outstandingDebt).toDecimalPlaces(2),
               overdueInvoiceCount: unpaidInvoices.length,
@@ -306,7 +309,7 @@ export async function GET(request: Request) {
             status: "ACTIVE",
             isCurrentMeter: true,
           },
-          select: { id: true },
+          select: { id: true, contractId: true },
         });
 
         for (const meter of activeMeters) {
@@ -329,6 +332,7 @@ export async function GET(request: Request) {
                 data: {
                   companyId: company.id,
                   clientId: notice.clientId,
+                  contractId: meter.contractId,
                   meterId: meter.id,
                   cycleKey: `AUTOMATIC:${notice.id}:${meter.id}`,
                   message:

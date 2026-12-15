@@ -33,6 +33,7 @@ export async function GET(request: Request) {
         canceledAt: true,
         createdAt: true,
         client: { select: { id: true, name: true, phone: true, address: true } },
+        contract: { select: { id: true, contractNumber: true } },
         meter: { select: { id: true, meterNumber: true } },
       },
     });
@@ -96,6 +97,7 @@ export async function POST(request: Request) {
         select: {
           id: true,
           meterNumber: true,
+          contractId: true,
           contract: {
             select: {
               client: {
@@ -127,12 +129,14 @@ export async function POST(request: Request) {
         data: {
           companyId,
           clientId,
+          contractId: meter.contractId,
           meterId,
           cycleKey: `MANUAL:${randomUUID()}`,
           message,
         },
         include: {
           client: { select: { id: true, name: true, phone: true, address: true } },
+          contract: { select: { id: true, contractNumber: true } },
           meter: { select: { id: true, meterNumber: true } },
         },
       });

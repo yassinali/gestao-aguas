@@ -721,6 +721,7 @@ export async function POST(request: Request) {
               data: {
                 companyId,
                 clientId: clientRecord.clientId,
+                contractId: clientRecord.contractId,
                 meterId: meter.id,
                 cycleKey,
                 message: cutMessage.slice(0, 2000),
@@ -750,6 +751,8 @@ export async function POST(request: Request) {
                 data: {
                   companyId,
                   clientId: clientRecord.clientId,
+                  contractId: clientRecord.contractId,
+                  meterId: meter.id,
                   cycleKey,
                   source: "EXCEL_IMPORT",
                   message: nextMessage,

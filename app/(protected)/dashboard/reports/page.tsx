@@ -87,6 +87,8 @@ type CutNotice = {
       isCurrentMeter: boolean;
     }[];
   };
+  contract: { id: string; contractNumber: number };
+  meter: { id: string; meterNumber: string; serialNumber: string };
 };
 
 type CutOrder = {
@@ -98,6 +100,7 @@ type CutOrder = {
   cancellationNote: string | null;
   canceledAt: string | null;
   client: { id: string; name: string; phone: string; address: string };
+  contract: { id: string; contractNumber: number };
   meter: { id: string; meterNumber: string };
 };
 
@@ -548,6 +551,7 @@ export default function ReportsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId: cutOperationClientId,
+          meterId: cutOperationMeterId,
           message: cutOperationMessage,
         }),
       });
@@ -892,11 +896,18 @@ export default function ReportsPage() {
         .filter(Boolean)
         .join(" · ");
       if (address) pdf.text(pdf.splitTextToSize(address, width), margin, 111);
+      pdf.setTextColor(104, 119, 114);
+      pdf.setFontSize(9);
+      pdf.text(
+        `Contrato n.º ${String(notice.contract.contractNumber).padStart(5, "0")} · Contador n.º ${notice.meter.meterNumber}`,
+        margin,
+        118,
+      );
 
       pdf.setFontSize(11);
       if (notice.source !== "AUTOMATIC") {
         const messageLines = pdf.splitTextToSize(
-          notice.message?.trim() || "Aviso de corte",
+          `Informamos que a presente comunicação constitui aviso formal de corte do abastecimento associado ao contrato indicado. ${notice.message?.trim() || "Solicitamos a regularização da situação pendente e o contacto com a empresa."}`,
           width - 16,
         );
         const lineHeight = 4.8;
@@ -966,7 +977,7 @@ export default function ReportsPage() {
         });
       } else {
         const message =
-          "Verificámos a existência de faturas de água vencidas associadas à sua conta. Solicitamos a regularização do valor em dívida ou o contacto com a empresa para esclarecimento.";
+          "Informamos formalmente que existem faturas de água vencidas associadas ao contrato e ao contador identificados neste aviso. Solicitamos a regularização do valor em dívida ou o contacto imediato com a empresa para esclarecimento e negociação.";
         pdf.text(pdf.splitTextToSize(message, width), margin, 132, { lineHeightFactor: 1.5 });
 
         pdf.setFillColor(239, 247, 243);
@@ -1132,14 +1143,22 @@ export default function ReportsPage() {
           pdf.setTextColor(104, 119, 114);
           pdf.setFont("helvetica", "bold");
           pdf.setFontSize(8);
-          pdf.text("CONTADOR", margin + 8, 129);
+          pdf.text("CONTRATO / CONTADOR", margin + 8, 129);
           pdf.setTextColor(27, 44, 40);
           pdf.setFontSize(13);
-          pdf.text(order.meter.meterNumber, margin + 8, 137);
+          pdf.text(
+            `${String(order.contract.contractNumber).padStart(5, "0")} / ${order.meter.meterNumber}`,
+            margin + 8,
+            137,
+          );
         }
       };
 
-      const messageLines = pdf.splitTextToSize(order.message, width - 16);
+      const professionalMessage =
+        `Ordem formal relativa ao contrato n.º ${String(order.contract.contractNumber).padStart(5, "0")} e ao contador n.º ${order.meter.meterNumber}. ` +
+        `Instruções: ${order.message} ` +
+        "A execução desta ordem depende da confirmação física do desligamento pelo responsável autorizado.";
+      const messageLines = pdf.splitTextToSize(professionalMessage, width - 16);
       const firstPageLineLimit = 19;
       const continuationLineLimit = 31;
       const messageChunks = [
@@ -1516,6 +1535,8 @@ export default function ReportsPage() {
                     <TableRow>
                       <TableHead>Cliente</TableHead>
                       <TableHead>Telefone</TableHead>
+                      <TableHead>Contrato</TableHead>
+                      <TableHead>Contador</TableHead>
                       <TableHead>Origem / mensagem</TableHead>
                       <TableHead>Faturas</TableHead>
                       <TableHead>Dias em atraso</TableHead>
@@ -1530,6 +1551,8 @@ export default function ReportsPage() {
                       <TableRow key={notice.id}>
                         <TableCell className="font-medium">{notice.client.name}</TableCell>
                         <TableCell>{notice.client.phone}</TableCell>
+                        <TableCell>{String(notice.contract.contractNumber).padStart(5, "0")}</TableCell>
+                        <TableCell>{notice.meter.meterNumber}</TableCell>
                         <TableCell className="min-w-52">
                           <Badge variant={notice.source === "EXCEL_IMPORT" ? "outline" : "secondary"}>
                             {notice.source === "EXCEL_IMPORT"
@@ -1684,6 +1707,7 @@ export default function ReportsPage() {
                     <TableRow>
                       <TableHead>Cliente</TableHead>
                       <TableHead>Telefone</TableHead>
+                      <TableHead>Contrato</TableHead>
                       <TableHead>Contador</TableHead>
                       <TableHead>Motivo / instruções</TableHead>
                       <TableHead>Origem</TableHead>
@@ -1699,6 +1723,7 @@ export default function ReportsPage() {
                           {order.client.name}
                         </TableCell>
                         <TableCell>{order.client.phone}</TableCell>
+                        <TableCell>{String(order.contract.contractNumber).padStart(5, "0")}</TableCell>
                         <TableCell>{order.meter.meterNumber}</TableCell>
                         <TableCell className="min-w-56">{order.message}</TableCell>
                         <TableCell>
@@ -1937,8 +1962,14 @@ export default function ReportsPage() {
                 value={cutOperationClientId}
                 disabled={isLoadingCutOperationClients}
                 onChange={(event) => {
-                  setCutOperationClientId(event.target.value);
-                  setCutOperationMeterId("");
+                  const clientId = event.target.value;
+                  const client = cutOperationClientsWithActiveMeters.find(
+                    (item) => item.id === clientId,
+                  );
+                  setCutOperationClientId(clientId);
+                  setCutOperationMeterId(
+                    client ? getActiveCurrentMeters(client)[0]?.id ?? "" : "",
+                  );
                 }}
               >
                 <option value="">
@@ -1960,6 +1991,23 @@ export default function ReportsPage() {
                     Não existem clientes com contadores activos.
                   </p>
                 )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="manual-notice-meter">Contador</Label>
+              <select
+                id="manual-notice-meter"
+                className="h-10 w-full rounded-md border border-neutral-300 bg-background px-3 text-sm"
+                value={cutOperationMeterId}
+                disabled={!selectedCutOperationMeters.length}
+                onChange={(event) => setCutOperationMeterId(event.target.value)}
+              >
+                <option value="">Seleccione um contador</option>
+                {selectedCutOperationMeters.map((meter) => (
+                  <option key={meter.id} value={meter.id}>
+                    {meter.meterNumber}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="manual-notice-message">Mensagem do aviso</Label>
@@ -1986,7 +2034,7 @@ export default function ReportsPage() {
                   isLoadingCutOperationClients ||
                   isCreatingCutOperation ||
                   !cutOperationClientId ||
-                  !selectedCutOperationMeters.length ||
+                  !cutOperationMeterId ||
                   !cutOperationMessage.trim()
                 }
               >
