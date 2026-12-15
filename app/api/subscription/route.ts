@@ -10,6 +10,7 @@ import { getRequestCompanyId } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
 import { getPlanPricingSettings } from "@/lib/plan-pricing";
+import { getSubscriptionDeletionScheduleAt } from "@/lib/subscription-notice-schedule";
 
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -30,9 +31,13 @@ export async function GET(request: Request) {
     status.planPriceMzn === null || status.planPriceMzn === undefined
       ? Number((await getPlanPricingSettings()).planPriceMzn)
       : status.planPriceMzn;
+  const deletionAt = status.expiresAt
+    ? getSubscriptionDeletionScheduleAt(status.expiresAt)
+    : null;
 
   return NextResponse.json({
     ...status,
+    deletionAt,
     ...contactCompliance,
     trialDurationDays: TRIAL_DURATION_DAYS,
     planDurationDays: PLAN_DURATION_DAYS,

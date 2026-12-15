@@ -7,12 +7,17 @@ import { Header } from "@/components/dashboard/header";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { SuperAdminWorkspace } from "@/components/dashboard/super-admin-workspace";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 type SubscriptionNotice = {
   active: boolean;
   requiresOnboarding: boolean;
+  expiresAt: string | null;
+  deletionAt: string | null;
   settingsOnboardingCompleted: boolean;
   contactCorrectionRequired: boolean;
   contactCorrectionDeadline: string | null;
@@ -106,13 +111,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <Sidebar userRole={isSuperAdmin ? "ADMIN" : session.user.role} isSuperAdmin={isSuperAdmin} className="hidden shrink-0 md:flex" />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header user={userForHeader} userRole={isSuperAdmin ? "ADMIN" : session.user.role} isSuperAdmin={isSuperAdmin} />
-        {!isSuperAdmin && subscription && !subscription.active && !subscription.requiresOnboarding && (
-          <div className="flex items-center justify-between gap-3 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:px-8">
-            <span>Plano expirado: acesso apenas para consulta.</span>
-            <Link href="/dashboard/plan" className="shrink-0 font-semibold underline">
-              Ver plano
-            </Link>
-          </div>
+        {subscription && !subscription.active && !subscription.requiresOnboarding && (
+          <Alert className="flex items-start gap-3 rounded-none border-x-0 border-t-0 border-amber-300 bg-amber-50 px-4 text-amber-950 sm:px-8">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-sm">Acesso em modo de leitura</strong>
+                <Badge
+                  variant="outline"
+                  className="border-amber-500 bg-amber-100 text-amber-950"
+                >
+                  Plano expirado
+                </Badge>
+              </div>
+              <AlertDescription className="space-y-1 text-amber-900">
+                <p>
+                  Enquanto o plano estiver expirado, os dados podem ser consultados em modo de leitura, mas não será possível registar leituras, facturas ou alterações.
+                </p>
+                {subscription.deletionAt && (
+                  <p>
+                    Os dados da empresa ficam disponíveis até{" "}
+                    <strong>
+                      {new Date(subscription.deletionAt).toLocaleString("pt-MZ", {
+                        dateStyle: "long",
+                        timeStyle: "short",
+                        timeZone: "Africa/Maputo",
+                      })}
+                    </strong>
+                    ; depois, a conta e os dados associados serão eliminados permanentemente.
+                  </p>
+                )}
+              </AlertDescription>
+              <Link
+                href="/dashboard/plan"
+                className="w-fit text-sm font-semibold text-amber-950 underline"
+              >
+                Ver plano e renovar
+              </Link>
+            </div>
+          </Alert>
         )}
         {companyContactInvalid && (
           <div role="alert" className="space-y-2 bg-red-50 px-4 py-3 text-sm text-red-900 sm:px-8">
