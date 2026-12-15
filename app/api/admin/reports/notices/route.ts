@@ -20,9 +20,24 @@ export async function GET(request: Request) {
 
     const notices = await prisma.cutNotice.findMany({
       where: { companyId },
-      include: {
-        contract: { select: { id: true, contractNumber: true } },
-        meter: { select: { id: true, meterNumber: true, serialNumber: true } },
+      select: {
+        id: true,
+        clientId: true,
+        contractId: true,
+        meterId: true,
+        cycleKey: true,
+        source: true,
+        message: true,
+        debtAmount: true,
+        overdueInvoiceCount: true,
+        overdueDays: true,
+        status: true,
+        deliveredAt: true,
+        resolvedAt: true,
+        cancellationNote: true,
+        canceledAt: true,
+        createdAt: true,
+        updatedAt: true,
         client: {
           select: {
             id: true,
@@ -32,10 +47,13 @@ export async function GET(request: Request) {
             address: true,
             contracts: {
               select: {
+                id: true,
+                contractNumber: true,
                 meters: {
                   select: {
                     id: true,
                     meterNumber: true,
+                    serialNumber: true,
                     status: true,
                     isCurrentMeter: true,
                   },
@@ -47,18 +65,63 @@ export async function GET(request: Request) {
       },
       orderBy: { createdAt: "desc" },
     });
+    const invoices = await prisma.invoice.findMany({
+      where: {
+        companyId,
+        id: { in: notices.map((notice) => notice.cycleKey) },
+      },
+      select: {
+        id: true,
+        contractId: true,
+        meterId: true,
+        clients: { select: { id: true } },
+      },
+    });
+    const invoicesById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
 
     return NextResponse.json({
       notices: notices.map((notice) => {
         const { contracts, ...client } = notice.client;
+        const invoice = invoicesById.get(notice.cycleKey);
+        const invoiceForClient = invoice?.clients.some(
+          (invoiceClient) => invoiceClient.id === notice.clientId,
+        )
+          ? invoice
+          : null;
+        const contract =
+          contracts.find((item) => item.id === notice.contractId) ??
+          contracts.find((item) => item.id === invoiceForClient?.contractId);
+        const meters = contracts.flatMap((item) =>
+          item.meters.map((meter) => ({ ...meter, contractId: item.id })),
+        );
+        const meter =
+          meters.find((item) => item.id === notice.meterId) ??
+          meters.find((item) => item.id === invoiceForClient?.meterId) ??
+          meters.find(
+            (item) => item.isCurrentMeter && item.status === "ACTIVE",
+          ) ??
+          meters.find((item) => item.isCurrentMeter) ??
+          meters[0] ??
+          null;
+        const selectedContract =
+          contract ?? contracts.find((item) => item.id === meter?.contractId) ?? null;
+
         return {
           ...notice,
+          contract: selectedContract
+            ? { id: selectedContract.id, contractNumber: selectedContract.contractNumber }
+            : null,
+          meter: meter
+            ? {
+                id: meter.id,
+                meterNumber: meter.meterNumber,
+                serialNumber: meter.serialNumber,
+              }
+            : null,
           client: {
             ...client,
-            meterNumbers: contracts.flatMap((contract) =>
-              contract.meters.map((meter) => meter.meterNumber)
-            ),
-            meters: contracts.flatMap((contract) => contract.meters),
+            meterNumbers: meters.map((item) => item.meterNumber),
+            meters,
           },
           debtAmount: Number(notice.debtAmount),
         };

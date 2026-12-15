@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import type { jsPDF } from "jspdf";
 import { toast } from "sonner";
 import { useSessionData } from "@/lib/hooks/useSessionData";
 import { addLogoToPdf, prepareLogoForPdf } from "@/lib/pdf-logo";
@@ -122,6 +123,66 @@ type CutOperationClient = {
     }[];
   }[];
 };
+
+function formatCutOperationDate(value: string) {
+  return new Date(value).toLocaleString("pt-MZ", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function drawCutOperationMetadata(
+  pdf: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+  metadata: {
+    contractNumber: number | null;
+    meterNumber: string;
+    issuedAt: string;
+    printedAt: Date;
+    printedBy: string;
+  },
+) {
+  const halfWidth = (width - 16) / 2;
+  const thirdWidth = (width - 16) / 3;
+  const secondColumnX = x + 8 + halfWidth;
+
+  pdf.setFillColor(239, 247, 243);
+  pdf.setDrawColor(218, 228, 223);
+  pdf.roundedRect(x, y, width, 36, 3, 3, "FD");
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(7);
+  pdf.setTextColor(104, 119, 114);
+  pdf.text("CONTRATO", x + 8, y + 6);
+  pdf.text("CONTADOR", secondColumnX, y + 6);
+  pdf.text("EMITIDO EM", x + 8, y + 20);
+  pdf.text("IMPRESSO EM", x + 8 + thirdWidth, y + 20);
+  pdf.text("IMPRESSO POR", x + 8 + thirdWidth * 2, y + 20);
+
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(9);
+  pdf.setTextColor(27, 44, 40);
+  pdf.text(
+    metadata.contractNumber === null
+      ? "—"
+      : String(metadata.contractNumber).padStart(5, "0"),
+    x + 8,
+    y + 12,
+  );
+  pdf.text(metadata.meterNumber, secondColumnX, y + 12);
+  pdf.setFontSize(7);
+  pdf.text(formatCutOperationDate(metadata.issuedAt), x + 8, y + 26);
+  pdf.text(formatCutOperationDate(metadata.printedAt.toISOString()), x + 8 + thirdWidth, y + 26);
+  pdf.text(
+    pdf.splitTextToSize(metadata.printedBy, thirdWidth - 4),
+    x + 8 + thirdWidth * 2,
+    y + 26,
+  );
+}
 
 function getActiveCurrentMeters(client: CutOperationClient) {
   return client.contracts.flatMap((contract) =>
@@ -839,6 +900,9 @@ export default function ReportsPage() {
       return;
     }
 
+    const printedAt = new Date();
+    const printedBy =
+      session?.user?.name?.trim() || session?.user?.email || "Utilizador autenticado";
     setBusyNoticeId(notice.id);
     try {
       const response = await fetch("/api/admin/company");
@@ -896,13 +960,13 @@ export default function ReportsPage() {
         .filter(Boolean)
         .join(" · ");
       if (address) pdf.text(pdf.splitTextToSize(address, width), margin, 111);
-      pdf.setTextColor(104, 119, 114);
-      pdf.setFontSize(9);
-      pdf.text(
-        `Contrato n.º ${notice.contract ? String(notice.contract.contractNumber).padStart(5, "0") : "—"} · Contador n.º ${notice.meter?.meterNumber ?? "—"}`,
-        margin,
-        118,
-      );
+      drawCutOperationMetadata(pdf, margin, 120, width, {
+        contractNumber: notice.contract?.contractNumber ?? null,
+        meterNumber: notice.meter?.meterNumber ?? "—",
+        issuedAt: notice.createdAt,
+        printedAt,
+        printedBy,
+      });
 
       pdf.setFontSize(11);
       if (notice.source !== "AUTOMATIC") {
@@ -911,7 +975,7 @@ export default function ReportsPage() {
           width - 16,
         );
         const lineHeight = 4.8;
-        const firstPageTop = 138;
+        const firstPageTop = 168;
         const continuationTop = 84;
         const bottomLimit = 255;
         const firstPageLineLimit = Math.floor(
@@ -978,16 +1042,16 @@ export default function ReportsPage() {
       } else {
         const message =
           "Informamos formalmente que existem faturas de água vencidas associadas ao contrato e ao contador identificados neste aviso. Solicitamos a regularização do valor em dívida ou o contacto imediato com a empresa para esclarecimento e negociação.";
-        pdf.text(pdf.splitTextToSize(message, width), margin, 132, { lineHeightFactor: 1.5 });
+        pdf.text(pdf.splitTextToSize(message, width), margin, 168, { lineHeightFactor: 1.5 });
 
         pdf.setFillColor(239, 247, 243);
         pdf.setDrawColor(218, 228, 223);
-        pdf.roundedRect(margin, 154, width, 42, 3, 3, "FD");
+        pdf.roundedRect(margin, 190, width, 42, 3, 3, "FD");
         pdf.setFont("helvetica", "bold");
         pdf.setFontSize(8);
         pdf.setTextColor(104, 119, 114);
-        pdf.text("VALOR EM DÍVIDA", margin + 8, 166);
-        pdf.text("FATURAS EM ATRASO", margin + width / 2 + 5, 166);
+        pdf.text("VALOR EM DÍVIDA", margin + 8, 202);
+        pdf.text("FATURAS EM ATRASO", margin + width / 2 + 5, 202);
         pdf.setTextColor(27, 44, 40);
         pdf.setFontSize(16);
         pdf.text(
@@ -996,17 +1060,17 @@ export default function ReportsPage() {
             maximumFractionDigits: 2,
           })} MT`,
           margin + 8,
-          184
+          220
         );
-        pdf.text(String(notice.overdueInvoiceCount), margin + width / 2 + 5, 184);
+        pdf.text(String(notice.overdueInvoiceCount), margin + width / 2 + 5, 220);
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(9);
         pdf.setTextColor(104, 119, 114);
-        pdf.text(`Há faturas vencidas há ${notice.overdueDays} dia(s).`, margin, 210);
+        pdf.text(`Há faturas vencidas há ${notice.overdueDays} dia(s).`, margin, 244);
         pdf.text(
           "Este aviso não confirma o desligamento do serviço. Para informações, contacte a empresa.",
           margin,
-          219
+          253
         );
       }
       const pageCount = pdf.getNumberOfPages();
@@ -1018,10 +1082,10 @@ export default function ReportsPage() {
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(8);
         pdf.text(
-          `Emitido em ${new Date(notice.createdAt).toLocaleDateString("pt-MZ")}`,
-          pageWidth / 2,
+          `Página ${pageNumber} de ${pageCount}`,
+          pageWidth - margin,
           278,
-          { align: "center" },
+          { align: "right" },
         );
       }
 
@@ -1046,6 +1110,9 @@ export default function ReportsPage() {
       return;
     }
 
+    const printedAt = new Date();
+    const printedBy =
+      session?.user?.name?.trim() || session?.user?.email || "Utilizador autenticado";
     setBusyCutOrderId(order.id);
     try {
       const response = await fetch("/api/admin/company");
@@ -1107,7 +1174,7 @@ export default function ReportsPage() {
           pdf.setFont("helvetica", "normal");
           pdf.setFontSize(10);
           pdf.text(
-            `${order.client.name} · Contador ${order.meter.meterNumber}`,
+            `${order.client.name} · Contrato ${String(order.contract.contractNumber).padStart(5, "0")} · Contador ${order.meter.meterNumber}`,
             margin,
             71,
           );
@@ -1137,20 +1204,13 @@ export default function ReportsPage() {
             pdf.text(pdf.splitTextToSize(clientInfo, width), margin, 109);
           }
 
-          pdf.setFillColor(239, 247, 243);
-          pdf.setDrawColor(218, 228, 223);
-          pdf.roundedRect(margin, 120, width, 22, 3, 3, "FD");
-          pdf.setTextColor(104, 119, 114);
-          pdf.setFont("helvetica", "bold");
-          pdf.setFontSize(8);
-          pdf.text("CONTRATO / CONTADOR", margin + 8, 129);
-          pdf.setTextColor(27, 44, 40);
-          pdf.setFontSize(13);
-          pdf.text(
-            `${String(order.contract.contractNumber).padStart(5, "0")} / ${order.meter.meterNumber}`,
-            margin + 8,
-            137,
-          );
+          drawCutOperationMetadata(pdf, margin, 120, width, {
+            contractNumber: order.contract.contractNumber,
+            meterNumber: order.meter.meterNumber,
+            issuedAt: order.createdAt,
+            printedAt,
+            printedBy,
+          });
         }
       };
 
@@ -1202,10 +1262,10 @@ export default function ReportsPage() {
         pdf.setFont("helvetica", "normal");
         pdf.setFontSize(8);
         pdf.text(
-          `Emitida em ${new Date(order.createdAt).toLocaleDateString("pt-MZ")}`,
-          pageWidth / 2,
+          `Página ${pageNumber} de ${pdf.getNumberOfPages()}`,
+          pageWidth - margin,
           278,
-          { align: "center" },
+          { align: "right" },
         );
       }
 
@@ -1541,7 +1601,7 @@ export default function ReportsPage() {
                       <TableHead>Faturas</TableHead>
                       <TableHead>Dias em atraso</TableHead>
                       <TableHead>Dívida (MT)</TableHead>
-                      <TableHead>Emitido</TableHead>
+                      <TableHead>Emitido em</TableHead>
                       <TableHead>Estado</TableHead>
                       <TableHead className="text-right">Ações</TableHead>
                     </TableRow>
@@ -1587,7 +1647,7 @@ export default function ReportsPage() {
                                 maximumFractionDigits: 2,
                               })}
                         </TableCell>
-                        <TableCell>{new Date(notice.createdAt).toLocaleDateString("pt-MZ")}</TableCell>
+                        <TableCell>{formatCutOperationDate(notice.createdAt)}</TableCell>
                         <TableCell>
                           <Badge
                             variant={
@@ -1715,7 +1775,7 @@ export default function ReportsPage() {
                       <TableHead>Contador</TableHead>
                       <TableHead>Motivo / instruções</TableHead>
                       <TableHead>Origem</TableHead>
-                      <TableHead>Registado</TableHead>
+                      <TableHead>Emitido em</TableHead>
                       <TableHead>Estado</TableHead>
                       <TableHead className="text-right">Ações</TableHead>
                     </TableRow>
@@ -1742,7 +1802,7 @@ export default function ReportsPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {new Date(order.createdAt).toLocaleDateString("pt-MZ")}
+                          {formatCutOperationDate(order.createdAt)}
                         </TableCell>
                         <TableCell>
                           <Badge

@@ -33,14 +33,21 @@ export async function GET(request: Request) {
         canceledAt: true,
         createdAt: true,
         client: { select: { id: true, name: true, phone: true, address: true } },
-        contract: { select: { id: true, contractNumber: true } },
-        meter: { select: { id: true, meterNumber: true } },
+        meter: {
+          select: {
+            id: true,
+            meterNumber: true,
+            contract: { select: { id: true, contractNumber: true } },
+          },
+        },
       },
     });
 
     return NextResponse.json({
-      orders: orders.map(({ cycleKey, ...order }) => ({
+      orders: orders.map(({ cycleKey, meter, ...order }) => ({
         ...order,
+        contract: meter.contract,
+        meter: { id: meter.id, meterNumber: meter.meterNumber },
         source: cycleKey.startsWith("AUTOMATIC:")
           ? "AUTOMATIC"
           : cycleKey.startsWith("MANUAL:")
