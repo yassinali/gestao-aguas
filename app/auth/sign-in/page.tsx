@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label"
 import { Droplet } from "lucide-react"
 import { signIn } from "@/lib/auth-client"
+import { GoogleAuthButton } from "@/components/auth/google-auth-button"
 
 export default function SignInPage() {
   const router = useRouter()
@@ -22,6 +23,26 @@ export default function SignInPage() {
   const [loginOtpRequired, setLoginOtpRequired] = useState(true)
   const [otpSettingsLoaded, setOtpSettingsLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const getCallbackURL = () => {
+    if (typeof window === "undefined") return "/dashboard"
+
+    const callbackURL = new URLSearchParams(window.location.search).get("callbackURL")
+    if (!callbackURL?.startsWith("/") || callbackURL.startsWith("//")) return "/dashboard"
+
+    const callback = new URL(callbackURL, window.location.origin)
+    const isSupportDestination =
+      callback.pathname === "/dashboard/tickets" ||
+      callback.pathname.startsWith("/dashboard/tickets/") ||
+      callback.pathname === "/dashboard/ticket-management" ||
+      callback.pathname.startsWith("/dashboard/ticket-management/")
+
+    if (callback.origin !== window.location.origin || isSupportDestination) {
+      return "/dashboard"
+    }
+
+    return `${callback.pathname}${callback.search}${callback.hash}`
+  }
 
   useEffect(() => {
     let active = true
@@ -95,20 +116,7 @@ export default function SignInPage() {
         setOtpSent(false)
         setError(result.error.message || "Falha no início de sessão")
       } else {
-        const callbackURL = new URLSearchParams(window.location.search).get("callbackURL")
-        let destination = "/dashboard"
-        if (callbackURL?.startsWith("/")) {
-          const callback = new URL(callbackURL, window.location.origin)
-          const isSupportDestination =
-            callback.pathname === "/dashboard/tickets" ||
-            callback.pathname.startsWith("/dashboard/tickets/") ||
-            callback.pathname === "/dashboard/ticket-management" ||
-            callback.pathname.startsWith("/dashboard/ticket-management/")
-          if (callback.origin === window.location.origin && !isSupportDestination) {
-            destination = `${callback.pathname}${callback.search}${callback.hash}`
-          }
-        }
-        router.push(destination)
+        router.push(getCallbackURL())
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ocorreu um erro. Por favor, tente novamente.")
@@ -130,6 +138,11 @@ export default function SignInPage() {
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</div>}
+
+          <GoogleAuthButton callbackURL={getCallbackURL()} />
+          <div className="relative py-1 text-center text-sm text-neutral-medium">
+            <span className="bg-white px-2">ou continue com e-mail</span>
+          </div>
 
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>

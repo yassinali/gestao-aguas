@@ -73,6 +73,18 @@ Apply the Prisma migration before deploying. Company administrators can opt in
 or out under **Definições da Empresa**. Only verified administrators who have
 actively opted in are eligible for campaigns; every campaign must be reviewed
 and explicitly confirmed by the super administrator before sending.
+
+## Google sign-in
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the application environment.
+In Google Cloud Console, authorize the callback URL
+`<NEXT_PUBLIC_BETTER_AUTH_URL>/api/auth/callback/google` (for example,
+`https://www.aquaflowmz.space/api/auth/callback/google` in production).
+
+Google sign-in links to an existing account only when Google returns the same
+verified e-mail address. First-time Google registrations continue to the usual
+onboarding flow, retaining any `ref` referral code; existing accounts return
+to the dashboard without applying a referral again.
 # aguas
 # gestao-aguas
 # gestao-aguas

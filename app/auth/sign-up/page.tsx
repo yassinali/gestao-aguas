@@ -13,6 +13,14 @@ import { Droplet } from "lucide-react"
 import { signIn, signUp } from "@/lib/auth-client"
 import { isValidEmail, normalizeEmail } from "@/lib/email"
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy"
+import { GoogleAuthButton } from "@/components/auth/google-auth-button"
+
+function getOnboardingURL(referralCode: string | null) {
+  const normalizedReferralCode = referralCode?.trim().toUpperCase()
+  return normalizedReferralCode
+    ? `/onboarding?ref=${encodeURIComponent(normalizedReferralCode)}`
+    : "/onboarding"
+}
 
 export default function SignUpPage() {
   const router = useRouter()
@@ -88,10 +96,8 @@ export default function SignUpPage() {
         throw new Error("Não foi possível carregar as opções de autenticação.")
       }
       const email = normalizeEmail(formData.email)
-      const referralCode = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase()
-      const onboardingUrl = referralCode
-        ? `/onboarding?ref=${encodeURIComponent(referralCode)}`
-        : "/onboarding"
+      const referralCode = new URLSearchParams(window.location.search).get("ref")
+      const onboardingUrl = getOnboardingURL(referralCode)
       const signInUrl = `/auth/sign-in?${new URLSearchParams({
         email,
         callbackURL: onboardingUrl,
@@ -192,6 +198,21 @@ export default function SignUpPage() {
         <CardDescription>Registe-se e configure a sua empresa para começar o teste gratuito de 15 dias.</CardDescription>
       </CardHeader>
       <CardContent>
+        {!otpStage && (
+          <div className="mb-6 space-y-4">
+            <GoogleAuthButton
+              callbackURL="/dashboard"
+              newUserCallbackURL={getOnboardingURL(
+                typeof window === "undefined"
+                  ? null
+                  : new URLSearchParams(window.location.search).get("ref"),
+              )}
+            />
+            <div className="text-center text-sm text-neutral-medium">
+              ou registe-se com e-mail
+            </div>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</div>}
           {successMessage && <div className="p-3 rounded-lg bg-green-50 text-green-700 text-sm">{successMessage}</div>}

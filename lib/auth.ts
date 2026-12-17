@@ -173,6 +173,21 @@ const otpLoginGuard: BetterAuthPlugin = {
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {} as any),
+  socialProviders:
+    process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          google: {
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          },
+        }
+      : {},
+  account: {
+    accountLinking: {
+      enabled: true,
+      disableImplicitLinking: false,
+    },
+  },
   databaseHooks: {
     user: {
       create: {
@@ -182,6 +197,21 @@ export const auth = betterAuth({
             data: settings.registrationOtpRequired
               ? user
               : { ...user, emailVerified: true },
+          }
+        },
+      },
+    },
+    session: {
+      create: {
+        before: async (session) => {
+          const user = await prisma.user.findUnique({
+            where: { id: session.userId },
+            select: { isActive: true },
+          })
+          if (!user?.isActive) {
+            throw new APIError("FORBIDDEN", {
+              message: "Esta conta está bloqueada. Contacte o administrador da empresa.",
+            })
           }
         },
       },
