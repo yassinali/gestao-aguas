@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {
+  getSubscriptionPlanType,
   getSubscriptionExpiry,
   PLAN_DURATION_DAYS,
   TRIAL_DURATION_DAYS,
@@ -243,9 +244,7 @@ export async function runSubscriptionLifecycle(now = new Date()) {
     if (!expiresAt) continue;
 
     const isTrial =
-      company.trialEndsAt !== null &&
-      (company.paidUntil === null ||
-        company.trialEndsAt.getTime() > company.paidUntil.getTime());
+      getSubscriptionPlanType(company.trialEndsAt, company.paidUntil) === "trial";
     const planType = isTrial ? "trial" : "paid";
     const durationDays = isTrial ? TRIAL_DURATION_DAYS : PLAN_DURATION_DAYS;
     const deletionAt = getSubscriptionDeletionScheduleAt(expiresAt);

@@ -4,6 +4,16 @@ import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
 
 export const TRIAL_DURATION_DAYS = 15;
 export const PLAN_DURATION_DAYS = 30;
+
+export function getSubscriptionPlanType(
+  trialEndsAt: Date | null,
+  paidUntil: Date | null,
+) {
+  if (paidUntil) return "paid" as const;
+  if (trialEndsAt) return "trial" as const;
+  return "unlimited" as const;
+}
+
 export function getSubscriptionExpiry(trialEndsAt: Date | null, paidUntil: Date | null) {
   if (!trialEndsAt) return paidUntil;
   if (!paidUntil) return trialEndsAt;
@@ -17,6 +27,7 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
       requiresOnboarding: true,
       expiresAt: null,
       companyName: null,
+      planType: null,
       settingsOnboardingCompleted: false,
     };
   }
@@ -39,11 +50,13 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
       expiresAt: null,
       companyName: null,
       planPriceMzn: null,
+      planType: null,
       settingsOnboardingCompleted: false,
     };
   }
 
   const expiresAt = getSubscriptionExpiry(company.trialEndsAt, company.paidUntil);
+  const planType = getSubscriptionPlanType(company.trialEndsAt, company.paidUntil);
 
   return {
     active: !expiresAt || expiresAt.getTime() > Date.now(),
@@ -51,6 +64,7 @@ export async function getSubscriptionStatus(companyId: string | null | undefined
     expiresAt,
     companyName: company.name,
     planPriceMzn: Number(company.planPriceMzn),
+    planType,
     settingsOnboardingCompleted: company.settingsOnboardingCompleted,
   };
 }

@@ -22,6 +22,7 @@ type PlanStatus = {
   active: boolean;
   requiresOnboarding: boolean;
   expiresAt: string | null;
+  planType: "trial" | "paid" | "unlimited" | null;
   companyName: string | null;
   trialDurationDays: number;
   planDurationDays: number;
@@ -196,15 +197,19 @@ export default function PlanPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-slate-600">
-                      <Clock className="h-4 w-4 text-slate-400" />
-                      Período de teste grátis
-                    </span>
-                    <span className="font-semibold text-slate-900">
-                      {plan.trialDurationDays} dias
-                    </span>
-                  </div>
+                  {plan.planType !== "unlimited" && plan.planType !== null && (
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 text-slate-600">
+                        <Clock className="h-4 w-4 text-slate-400" />
+                        {plan.planType === "trial" ? "Período de teste grátis" : "Duração do plano pago"}
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {plan.planType === "trial"
+                          ? `${plan.trialDurationDays} dias`
+                          : `${plan.planDurationDays} dias`}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {!plan.active && (
