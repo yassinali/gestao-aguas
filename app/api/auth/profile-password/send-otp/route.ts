@@ -19,13 +19,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Esta conta está bloqueada." }, { status: 403 })
     }
 
-    const account = await prisma.account.findFirst({
-      where: { userId: user.id, providerId: "credential" },
-      select: { password: true },
+    const linkedProviders = await prisma.account.findMany({
+      where: { userId: user.id },
+      select: { providerId: true },
     })
-    if (!account?.password) {
+    if (linkedProviders.length === 0) {
       return NextResponse.json(
-        { error: "Esta conta não tem uma palavra-passe para alterar." },
+        { error: "Não foi possível encontrar os métodos de autenticação desta conta." },
         { status: 400 },
       )
     }

@@ -84,7 +84,11 @@ In Google Cloud Console, authorize the callback URL
 Google sign-in links to an existing account only when Google returns the same
 verified e-mail address. First-time Google registrations continue to the usual
 onboarding flow, retaining any `ref` referral code; existing accounts return
-to the dashboard without applying a referral again.
+to the dashboard without applying a referral again. A Google-linked user can
+add a password from the profile after confirming an e-mail OTP. Once a password
+exists, changing it requires the OTP, current password, and new password.
+Passwords must be 8–128 characters and include uppercase and lowercase letters
+and a number.
 # aguas
 # gestao-aguas
 # gestao-aguas

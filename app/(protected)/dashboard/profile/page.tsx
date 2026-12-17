@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { KeyRound, Loader2, Mail } from "lucide-react"
+import { useEffect, useState } from "react"
+import { KeyRound, Loader2, Mail, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -12,6 +12,9 @@ import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy
 
 export default function ProfilePage() {
   const { data: session } = useSessionData()
+  const [linkedProviders, setLinkedProviders] = useState<string[]>([])
+  const [hasPassword, setHasPassword] = useState(false)
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true)
   const [otpSent, setOtpSent] = useState(false)
   const [otp, setOtp] = useState("")
   const [currentPassword, setCurrentPassword] = useState("")
@@ -19,6 +22,31 @@ export default function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState("")
   const [isSendingOtp, setIsSendingOtp] = useState(false)
   const [isChangingPassword, setIsChangingPassword] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    fetch("/api/auth/profile", { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || "Não foi possível carregar o perfil.")
+        if (active) {
+          setLinkedProviders(result.providers)
+          setHasPassword(result.hasPassword)
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(error instanceof Error ? error.message : "Não foi possível carregar o perfil.")
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingProfile(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   const sendOtp = async () => {
     setIsSendingOtp(true)
@@ -66,7 +94,8 @@ export default function ProfilePage() {
       setNewPassword("")
       setConfirmPassword("")
       setOtpSent(false)
-      toast.success("Palavra-passe alterada com sucesso.")
+      if (!hasPassword) setHasPassword(true)
+      toast.success(hasPassword ? "Palavra-passe alterada com sucesso." : "Palavra-passe adicionada à conta.")
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível alterar a palavra-passe.")
     } finally {
@@ -112,15 +141,49 @@ export default function ProfilePage() {
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5" />
+            Métodos de autenticação
+          </CardTitle>
+          <CardDescription>
+            Consulte os métodos associados à sua conta AquaFlow.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoadingProfile ? (
+            <p className="text-sm text-neutral-medium">A carregar métodos de autenticação...</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {linkedProviders.includes("google") && (
+                <li className="flex items-center gap-2">
+                  <span className="font-medium">Google</span>
+                  <span className="text-neutral-medium">Vinculado</span>
+                </li>
+              )}
+              {hasPassword && (
+                <li className="flex items-center gap-2">
+                  <span className="font-medium">E-mail e palavra-passe</span>
+                  <span className="text-neutral-medium">Activo</span>
+                </li>
+              )}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
             <KeyRound className="h-5 w-5" />
             Alterar palavra-passe
           </CardTitle>
           <CardDescription>
-            Para sua segurança, enviamos um código OTP para confirmar a alteração.
+            Enviamos um código OTP para o seu e-mail antes de {hasPassword ? "alterar" : "definir"} a palavra-passe.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!otpSent ? (
+          {isLoadingProfile ? (
+            <p className="text-sm text-neutral-medium">A carregar os dados da conta...</p>
+          ) : !otpSent ? (
             <Button onClick={() => void sendOtp()} disabled={isSendingOtp}>
               {isSendingOtp && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Enviar código OTP
@@ -142,16 +205,24 @@ export default function ProfilePage() {
                   placeholder="000000"
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="current-password">Palavra-passe actual</Label>
-                <Input
-                  id="current-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                />
-              </div>
+              {hasPassword ? (
+                <div className="space-y-2">
+                  <Label htmlFor="current-password">Palavra-passe actual</Label>
+                  <Input
+                    id="current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                  />
+                </div>
+              ) : (
+                <p className="text-sm text-neutral-medium">
+                  {linkedProviders.includes("google")
+                    ? "Esta conta usa Google e ainda não tem palavra-passe. Confirme o código OTP para definir uma."
+                    : "Esta conta ainda não tem palavra-passe. Confirme o código OTP para definir uma."}
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="new-password">Nova palavra-passe</Label>
                 <Input

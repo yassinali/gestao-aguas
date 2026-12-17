@@ -50,6 +50,7 @@ const otpLoginGuard: BetterAuthPlugin = {
           context.path === "/sign-up/email" ||
           context.path === "/reset-password" ||
           context.path === "/change-password" ||
+          context.path === "/set-password" ||
           context.path === "/change-email" ||
           context.path === "/update-user" ||
           (context.path?.startsWith("/email-otp/") === true &&
@@ -68,7 +69,7 @@ const otpLoginGuard: BetterAuthPlugin = {
             return
           }
 
-          if (context.path === "/change-password") {
+          if (context.path === "/change-password" || context.path === "/set-password") {
             const password = context.body.newPassword
             if (typeof password !== "string" || !isStrongPassword(password)) {
               throw new APIError("BAD_REQUEST", {

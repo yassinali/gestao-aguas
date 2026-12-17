@@ -23,25 +23,37 @@ export async function POST(request: Request) {
   const currentPassword =
     typeof body.currentPassword === "string" ? body.currentPassword : ""
   const newPassword = typeof body.newPassword === "string" ? body.newPassword : ""
-  if (!/^\d{6}$/.test(otp) || !currentPassword || !newPassword) {
-    return NextResponse.json({ error: "Preencha o código e as palavras-passe." }, { status: 400 })
-  }
-  if (!isStrongPassword(newPassword)) {
-    return NextResponse.json({ error: PASSWORD_POLICY_MESSAGE }, { status: 400 })
-  }
-  if (currentPassword === newPassword) {
-    return NextResponse.json(
-      { error: "A nova palavra-passe deve ser diferente da actual." },
-      { status: 400 },
-    )
-  }
-
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { id: true, email: true, isActive: true },
   })
   if (!user?.isActive) {
     return NextResponse.json({ error: "Esta conta está bloqueada." }, { status: 403 })
+  }
+
+  const credentialAccount = await prisma.account.findFirst({
+    where: { userId: user.id, providerId: "credential", password: { not: null } },
+    select: { id: true },
+  })
+
+  if (!/^\d{6}$/.test(otp) || !newPassword || (credentialAccount && !currentPassword)) {
+    return NextResponse.json(
+      {
+        error: credentialAccount
+          ? "Preencha o código, a palavra-passe actual e a nova palavra-passe."
+          : "Preencha o código OTP e a nova palavra-passe.",
+      },
+      { status: 400 },
+    )
+  }
+  if (!isStrongPassword(newPassword)) {
+    return NextResponse.json({ error: PASSWORD_POLICY_MESSAGE }, { status: 400 })
+  }
+  if (credentialAccount && currentPassword === newPassword) {
+    return NextResponse.json(
+      { error: "A nova palavra-passe deve ser diferente da actual." },
+      { status: 400 },
+    )
   }
 
   try {
@@ -61,6 +73,9 @@ export async function POST(request: Request) {
   }
 
   const ticket = randomBytes(32).toString("base64url")
+  await prisma.verification.deleteMany({
+    where: { identifier: `otp-password-change:${user.id}` },
+  })
   await prisma.verification.create({
     data: {
       id: randomUUID(),
@@ -74,14 +89,21 @@ export async function POST(request: Request) {
   headers.set("x-otp-password-change-ticket", ticket)
   headers.set("x-otp-password-change-user", user.id)
   try {
-    await auth.api.changePassword({
-      body: {
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: false,
-      },
-      headers,
-    })
+    if (credentialAccount) {
+      await auth.api.changePassword({
+        body: {
+          currentPassword,
+          newPassword,
+          revokeOtherSessions: false,
+        },
+        headers,
+      })
+    } else {
+      await auth.api.setPassword({
+        body: { newPassword },
+        headers,
+      })
+    }
     return NextResponse.json({ ok: true })
   } catch (error) {
     if (error instanceof APIError && error.statusCode < 500) {
