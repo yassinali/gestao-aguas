@@ -172,7 +172,14 @@ const otpLoginGuard: BetterAuthPlugin = {
   },
 }
 
-export const auth = betterAuth({
+const authOrigins = [
+  "https://aquaflowmz.space",
+  "https://gestao-aguas.vercel.app",
+  "https://www.aquaflowmz.space",
+]
+
+function createAuth(baseURL?: string) {
+  return betterAuth({
   database: prismaAdapter(prisma, {} as any),
   socialProviders:
     process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
@@ -242,8 +249,8 @@ export const auth = betterAuth({
     sendOnSignUp: false,
   },
   appName: "Water Utility Management",
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "https://www.aquaflowmz.space",
-  trustedOrigins: ["https://aquaflowmz.space", "https://www.aquaflowmz.space"],
+  baseURL: baseURL || process.env.NEXT_PUBLIC_BETTER_AUTH_URL || "https://www.aquaflowmz.space",
+  trustedOrigins: authOrigins,
   secret: process.env.BETTER_AUTH_SECRET || "your-secret-key",
   plugins: [
     emailOTP({
@@ -281,6 +288,24 @@ export const auth = betterAuth({
       },
     },
   },
-})
+  })
+}
+
+export const auth = createAuth()
+
+const authInstances = new Map<string, typeof auth>()
+
+export function getAuthForRequest(request: Request) {
+  const origin = new URL(request.url).origin
+  if (!authOrigins.includes(origin)) return auth
+
+  let originAuth = authInstances.get(origin)
+  if (!originAuth) {
+    originAuth = createAuth(origin)
+    authInstances.set(origin, originAuth)
+  }
+
+  return originAuth
+}
 
 export type Session = typeof auth.$Infer.Session

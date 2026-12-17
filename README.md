@@ -77,9 +77,18 @@ and explicitly confirmed by the super administrator before sending.
 ## Google sign-in
 
 Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the application environment.
-In Google Cloud Console, authorize the callback URL
-`<NEXT_PUBLIC_BETTER_AUTH_URL>/api/auth/callback/google` (for example,
-`https://www.aquaflowmz.space/api/auth/callback/google` in production).
+In Google Cloud Console, authorize the JavaScript origins
+`https://aquaflowmz.space` and `https://gestao-aguas.vercel.app`, then add each
+matching callback URL:
+
+```text
+https://aquaflowmz.space/api/auth/callback/google
+https://gestao-aguas.vercel.app/api/auth/callback/google
+```
+
+The OAuth callback uses the same host where sign-in started, so the production
+domain returns to itself and the Vercel domain returns to itself. If the `www`
+production hostname is used, add its origin and callback URL as well.
 
 Google sign-in links to an existing account only when Google returns the same
 verified e-mail address. First-time Google registrations continue to the usual
