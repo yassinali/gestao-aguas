@@ -4,8 +4,8 @@ import {
   getSubscriptionPlanType,
   getSubscriptionExpiry,
   PLAN_DURATION_DAYS,
-  TRIAL_DURATION_DAYS,
 } from "@/lib/subscription";
+import { getTrialDurationDays } from "@/lib/plan-pricing";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import { sendSubscriptionNoticeEmail } from "@/lib/mail";
 import { prisma } from "@/lib/prisma";
@@ -209,6 +209,7 @@ async function deleteExpiredCompany(
 }
 
 export async function runSubscriptionLifecycle(now = new Date()) {
+  const trialDurationDays = await getTrialDurationDays();
   const companies = await prisma.company.findMany({
     where: {
       OR: [{ trialEndsAt: { not: null } }, { paidUntil: { not: null } }],
@@ -246,7 +247,7 @@ export async function runSubscriptionLifecycle(now = new Date()) {
     const isTrial =
       getSubscriptionPlanType(company.trialEndsAt, company.paidUntil) === "trial";
     const planType = isTrial ? "trial" : "paid";
-    const durationDays = isTrial ? TRIAL_DURATION_DAYS : PLAN_DURATION_DAYS;
+    const durationDays = isTrial ? trialDurationDays : PLAN_DURATION_DAYS;
     const deletionAt = getSubscriptionDeletionScheduleAt(expiresAt);
     const stages = getDueSubscriptionNoticeStages(
       expiresAt,

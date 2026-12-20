@@ -13,6 +13,10 @@ export async function getPlanPricingSettings() {
   return settings;
 }
 
+export async function getTrialDurationDays() {
+  return (await getPlanPricingSettings()).trialDurationDays;
+}
+
 export async function getSignupPlanPricing(now = new Date()) {
   const settings = await getPlanPricingSettings();
   const promoAvailable =

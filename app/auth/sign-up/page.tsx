@@ -195,7 +195,7 @@ export default function SignUpPage() {
           <Droplet className="w-8 h-8 text-primary" />
         </div>
         <CardTitle className="text-2xl">Criar conta AquaFlow</CardTitle>
-        <CardDescription>Registe-se e configure a sua empresa para começar o teste gratuito de 15 dias.</CardDescription>
+        <CardDescription>Registe-se e configure a sua empresa para começar o período de teste gratuito.</CardDescription>
       </CardHeader>
       <CardContent>
         {!otpStage && (

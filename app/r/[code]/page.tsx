@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
 import { MAX_REFERRAL_DISCOUNT_PERCENTAGE, REFERRAL_DISCOUNT_PER_PAID_COMPANY } from "@/lib/referrals";
-import { PLAN_DURATION_DAYS, TRIAL_DURATION_DAYS } from "@/lib/subscription";
-import { getSignupPlanPricing } from "@/lib/plan-pricing";
+import { PLAN_DURATION_DAYS } from "@/lib/subscription";
+import { getSignupPlanPricing, getTrialDurationDays } from "@/lib/plan-pricing";
 
 type ReferralPageProps = {
   params: Promise<{ code: string }>;
@@ -37,8 +37,9 @@ export async function generateMetadata({ params }: ReferralPageProps): Promise<M
   const referringCompany = await getReferringCompany(referralCode);
   if (!referringCompany) return {};
 
-  const title = `${referringCompany.name} convida-o para o AquaFlow — ${TRIAL_DURATION_DAYS} dias grátis`;
-  const description = `Registe a sua empresa através do convite experimente o AquaFlow gratuitamente durante ${TRIAL_DURATION_DAYS} dias.`;
+  const trialDurationDays = await getTrialDurationDays();
+  const title = `${referringCompany.name} convida-o para o AquaFlow — ${trialDurationDays} dias grátis`;
+  const description = `Registe a sua empresa através do convite experimente o AquaFlow gratuitamente durante ${trialDurationDays} dias.`;
   const pageUrl = `/r/${referralCode}`;
   const image = "/modern-water-faucet-crystal-water-droplets.jpg";
 
@@ -76,6 +77,7 @@ export default async function ReferralLandingPage({ params }: ReferralPageProps)
   if (!referringCompany) notFound();
 
   const pricing = await getSignupPlanPricing();
+  const trialDurationDays = await getTrialDurationDays();
   const signUpUrl = `/auth/sign-up?ref=${encodeURIComponent(referralCode)}`;
 
   return (
@@ -92,7 +94,7 @@ export default async function ReferralLandingPage({ params }: ReferralPageProps)
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-neutral-medium">
             Crie a sua conta através deste convite e experimente o AquaFlow gratuitamente durante{" "}
-            {TRIAL_DURATION_DAYS} dias.
+            {trialDurationDays} dias.
           </p>
         </header>
 
@@ -107,7 +109,7 @@ export default async function ReferralLandingPage({ params }: ReferralPageProps)
             <div className="flex gap-3">
               <CheckCircle2 className="mt-1 h-5 w-5 shrink-0 text-primary" />
               <div>
-                <p className="font-semibold">{TRIAL_DURATION_DAYS} dias de teste grátis</p>
+                <p className="font-semibold">{trialDurationDays} dias de teste grátis</p>
                 <p className="text-sm text-neutral-medium">O teste começa quando criar a sua conta.</p>
               </div>
             </div>

@@ -2,14 +2,13 @@ import { auth } from "@/lib/auth";
 import {
   getSubscriptionStatus,
   PLAN_DURATION_DAYS,
-  TRIAL_DURATION_DAYS,
 } from "@/lib/subscription";
 import { getReferralBenefits } from "@/lib/referrals";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId } from "@/lib/super-admin-company";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { getCompanyContactCompliance } from "@/lib/company-contact-compliance";
-import { getPlanPricingSettings } from "@/lib/plan-pricing";
+import { getPlanPricingSettings, getTrialDurationDays } from "@/lib/plan-pricing";
 import { getSubscriptionDeletionScheduleAt } from "@/lib/subscription-notice-schedule";
 
 export async function GET(request: Request) {
@@ -39,7 +38,7 @@ export async function GET(request: Request) {
     ...status,
     deletionAt,
     ...contactCompliance,
-    trialDurationDays: TRIAL_DURATION_DAYS,
+    trialDurationDays: await getTrialDurationDays(),
     planDurationDays: PLAN_DURATION_DAYS,
     planPriceMzn: defaultPricing,
     ...(referralBenefits ?? {}),

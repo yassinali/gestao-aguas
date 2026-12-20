@@ -5,9 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
 import {
   subscriptionWriteGuard,
-  TRIAL_DURATION_DAYS,
 } from "@/lib/subscription";
-import { claimSignupPlanPrice } from "@/lib/plan-pricing";
+import { claimSignupPlanPrice, getTrialDurationDays } from "@/lib/plan-pricing";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import {
   DUPLICATE_COMPANY_EMAIL_ERROR,
@@ -390,8 +389,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "O código de referência não é válido." }, { status: 400 });
     }
 
+    const trialDurationDays = await getTrialDurationDays();
     const trialEndsAt = new Date(user.createdAt);
-    trialEndsAt.setDate(trialEndsAt.getDate() + TRIAL_DURATION_DAYS);
+    trialEndsAt.setDate(trialEndsAt.getDate() + trialDurationDays);
 
     const company = await prisma.$transaction(async (transaction) => {
       const planPriceMzn = await claimSignupPlanPrice(transaction, new Date());

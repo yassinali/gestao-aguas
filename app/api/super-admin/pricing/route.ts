@@ -41,6 +41,7 @@ function isValidPromoRegistrationLimit(value: unknown): value is number {
 
 function serializeSettings(settings: {
   planPriceMzn: Prisma.Decimal;
+  trialDurationDays: number;
   promoEnabled: boolean;
   promoPriceMzn: Prisma.Decimal | null;
   promoStartsAt: Date | null;
@@ -50,6 +51,7 @@ function serializeSettings(settings: {
 }) {
   return {
     planPriceMzn: Number(settings.planPriceMzn),
+    trialDurationDays: settings.trialDurationDays,
     promoEnabled: settings.promoEnabled,
     promoPriceMzn:
       settings.promoPriceMzn === null ? null : Number(settings.promoPriceMzn),
@@ -267,6 +269,7 @@ export async function PUT(request: Request) {
 
   const data = body as Record<string, unknown>;
   const planPriceMzn = data.planPriceMzn;
+  const trialDurationDays = data.trialDurationDays;
   const promoEnabled = data.promoEnabled;
   const promoPriceMzn = data.promoPriceMzn;
   const promoMaxRegistrations = data.promoMaxRegistrations;
@@ -278,6 +281,17 @@ export async function PUT(request: Request) {
   if (typeof promoEnabled !== "boolean") {
     return NextResponse.json(
       { error: "Indique se o preço promocional está activo." },
+      { status: 400 },
+    );
+  }
+  if (
+    typeof trialDurationDays !== "number" ||
+    !Number.isInteger(trialDurationDays) ||
+    trialDurationDays < 1 ||
+    trialDurationDays > 365
+  ) {
+    return NextResponse.json(
+      { error: "O período de teste deve ser um número inteiro entre 1 e 365 dias." },
       { status: 400 },
     );
   }
@@ -333,6 +347,7 @@ export async function PUT(request: Request) {
     where: { id: SETTINGS_ID },
     data: {
       planPriceMzn: new Prisma.Decimal(planPriceMzn),
+      trialDurationDays,
       promoEnabled,
       promoPriceMzn:
         promoEnabled && isValidPrice(promoPriceMzn)

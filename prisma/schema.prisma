@@ -9,6 +9,7 @@ generator client {
 model PlatformPlanSettings {
   id                        String    @id @default("global")
   planPriceMzn              Decimal   @default(600) @db.Decimal(12, 2)
+  trialDurationDays         Int       @default(15)
   promoEnabled              Boolean   @default(false)
   promoPriceMzn             Decimal?  @db.Decimal(12, 2)
   promoStartsAt             DateTime?

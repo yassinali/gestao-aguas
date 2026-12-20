@@ -23,7 +23,7 @@ export default function FinalCTA() {
             href="/auth/sign-up"
             className="px-8 py-3.5 bg-white text-primary rounded-lg font-semibold hover:bg-white/90 transition-all duration-300 transform hover:scale-110 hover:shadow-xl hover:shadow-black/30 active:scale-95"
           >
-            Testar agora — 15 dias grátis
+            Testar agora — grátis
           </Link>
           <Link
             href="/auth/sign-up"

@@ -12,6 +12,7 @@ import { AlertTriangle, Loader2, Save, Send, Sparkles } from "lucide-react";
 
 type PricingSettings = {
   planPriceMzn: number;
+  trialDurationDays: number;
   promoEnabled: boolean;
   promoPriceMzn: number | null;
   promoStartsAt: string | null;
@@ -63,6 +64,7 @@ function formatMzn(value: number) {
 export default function PricingPage() {
   const [settings, setSettings] = useState<PricingSettings | null>(null);
   const [planPrice, setPlanPrice] = useState("600");
+  const [trialDurationDays, setTrialDurationDays] = useState("15");
   const [promoEnabled, setPromoEnabled] = useState(false);
   const [promoPrice, setPromoPrice] = useState("");
   const [promoStartsAt, setPromoStartsAt] = useState("");
@@ -98,6 +100,7 @@ export default function PricingPage() {
     const loaded = result.settings as PricingSettings;
     setSettings(loaded);
     setPlanPrice(String(loaded.planPriceMzn));
+    setTrialDurationDays(String(loaded.trialDurationDays));
     setPromoEnabled(loaded.promoEnabled);
     setPromoPrice(loaded.promoPriceMzn === null ? "" : String(loaded.promoPriceMzn));
     setPromoStartsAt(maputoDateValue(loaded.promoStartsAt));
@@ -174,6 +177,7 @@ export default function PricingPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           planPriceMzn: Number(planPrice),
+          trialDurationDays: Number(trialDurationDays),
           promoEnabled,
           promoPriceMzn: promoEnabled ? Number(promoPrice) : null,
           promoStartsAt: promoEnabled ? maputoDateStart(promoStartsAt) : null,
@@ -373,6 +377,22 @@ export default function PricingPage() {
                 value={planPrice}
                 onChange={(event) => setPlanPrice(event.target.value)}
               />
+            </div>
+            <div className="max-w-sm space-y-2">
+              <Label htmlFor="trial-duration">Duração do período de teste (dias)</Label>
+              <Input
+                id="trial-duration"
+                type="number"
+                min="1"
+                max="365"
+                step="1"
+                required
+                value={trialDurationDays}
+                onChange={(event) => setTrialDurationDays(event.target.value)}
+              />
+              <p className="text-xs text-neutral-medium">
+                Aplicado às novas empresas registadas.
+              </p>
             </div>
 
             <div className="flex items-start gap-3">

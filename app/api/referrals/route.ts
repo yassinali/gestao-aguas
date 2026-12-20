@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { getReferralDashboard } from "@/lib/referrals";
-import { PLAN_DURATION_DAYS, TRIAL_DURATION_DAYS } from "@/lib/subscription";
+import { PLAN_DURATION_DAYS } from "@/lib/subscription";
+import { getTrialDurationDays } from "@/lib/plan-pricing";
 import { NextResponse } from "next/server";
 import { getRequestCompanyId, hasCompanyRoleAccess } from "@/lib/super-admin-company";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     ...dashboard,
-    trialDurationDays: TRIAL_DURATION_DAYS,
+    trialDurationDays: await getTrialDurationDays(),
     planDurationDays: PLAN_DURATION_DAYS,
   });
 }
