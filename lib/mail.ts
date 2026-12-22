@@ -30,19 +30,22 @@ function getAppUrl(path = "/auth/sign-in") {
   return new URL(path, appOrigin).toString();
 }
 
-function emailFooterHtml() {
+function emailFooterHtml(registrationNotice = false) {
   const signInUrl = escapeHtml(getAppUrl());
   const safeSupportEmail = escapeHtml(supportEmail);
+  const registrationText = registrationNotice
+    ? "Recebeu esta mensagem por estar registado na plataforma."
+    : "Esta mensagem foi enviada automaticamente pela plataforma.";
 
   return `
     <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 28px 0 16px;" />
-    <p style="font-size: 13px; color: #64748b;">
-      Esta mensagem foi enviada automaticamente pela AquaFlow.
-      Para aceder à plataforma, <a href="${signInUrl}" style="color: #176b4d;">inicie sessão aqui</a>.
+    <p style="font-size: 12px; color: #94a3b8;">
+      ${registrationText}
+      Para aceder ao sistema, <a href="${signInUrl}" style="color: #64748b;">visite https://www.aquaflowmz.space</a>.
     </p>
-    <p style="font-size: 13px; color: #64748b;">
+    <p style="font-size: 12px; color: #94a3b8;">
       Precisa de ajuda? Contacte-nos através de
-      <a href="mailto:${safeSupportEmail}" style="color: #176b4d;">${safeSupportEmail}</a>.
+      <a href="mailto:${safeSupportEmail}" style="color: #64748b;">${safeSupportEmail}</a>.
     </p>
     <p style="font-size: 12px; color: #94a3b8;">
       © ${new Date().getFullYear()} AquaFlow. Todos os direitos reservados.
@@ -50,10 +53,13 @@ function emailFooterHtml() {
   `;
 }
 
-function emailFooterText() {
+function emailFooterText(registrationNotice = false) {
   return [
     "",
     "AquaFlow — Gestão de Água",
+    registrationNotice
+      ? "Recebeu esta mensagem por estar registado na plataforma."
+      : "Esta mensagem foi enviada automaticamente pela plataforma.",
     `Iniciar sessão: ${getAppUrl()}`,
     `Apoio: ${supportEmail}`,
     `© ${new Date().getFullYear()} AquaFlow. Todos os direitos reservados.`,
@@ -145,6 +151,130 @@ export async function sendPasswordResetEmail({
 
   if (error) {
     throw new Error(`Falha ao enviar o link de redefinição via Resend: ${error.message}`);
+  }
+
+  return data;
+}
+
+interface SendWelcomeEmailParams {
+  to: string;
+  recipientName: string;
+}
+
+export async function sendWelcomeEmail({
+  to,
+  recipientName,
+}: SendWelcomeEmailParams) {
+  const from =
+    process.env.RESEND_FROM_EMAIL ?? "AquaFlow <noreply@mail.aquaflowmz.space>";
+  const safeRecipientName = escapeHtml(recipientName);
+  const onboardingUrl = escapeHtml(getAppUrl("/onboarding"));
+  const siteUrl = escapeHtml(getAppUrl("/"));
+
+  const { data, error } = await resend.emails.send({
+    from,
+    to,
+    replyTo: supportEmail,
+    subject: "Faltam poucos passos para começar",
+    html: `
+      <div style="max-width: 600px; margin: 0 auto; padding: 28px; font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937;">
+        <p style="margin: 0 0 8px; color: #176b4d; font-size: 13px; font-weight: bold; text-transform: uppercase;">Bem-vindo</p>
+        <h1 style="margin: 0 0 18px; font-size: 26px; line-height: 1.25; color: #111827;">Faltam poucos passos para começar</h1>
+        <p>Exmo(a). ${safeRecipientName},</p>
+        <p>A conta foi criada com sucesso. O próximo passo é concluir a configuração inicial da empresa e preparar o sistema para emitir facturas, organizar cobranças e acompanhar pagamentos.</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin: 20px 0; border-collapse: collapse;">
+          <tr>
+            <td style="width: 50%; padding: 14px; border: 1px solid #e5e7eb; border-radius: 8px; vertical-align: top;">
+              <strong style="color: #176b4d;">Configure a empresa</strong>
+              <p style="margin: 6px 0 0; font-size: 14px; color: #475569;">Adicione dados gerais, preços, regras de facturação e métodos de pagamento.</p>
+            </td>
+            <td style="width: 12px;"></td>
+            <td style="width: 50%; padding: 14px; border: 1px solid #e5e7eb; border-radius: 8px; vertical-align: top;">
+              <strong style="color: #176b4d;">Comece a operar</strong>
+              <p style="margin: 6px 0 0; font-size: 14px; color: #475569;">Após a configuração, poderá registar clientes, contadores e leituras.</p>
+            </td>
+          </tr>
+        </table>
+        <p style="margin: 24px 0;">
+          <a href="${onboardingUrl}" style="display: inline-block; padding: 13px 22px; border-radius: 6px; background: #176b4d; color: #ffffff !important; text-decoration: none; font-weight: bold;">
+            Concluir configuração
+          </a>
+        </p>
+        <p style="font-size: 14px; color: #475569;">
+          A configuração demora apenas alguns minutos e permite que as regras do sistema sejam adaptadas à sua operação.
+        </p>
+        ${emailFooterHtml(true)}
+        <p style="font-size: 12px; color: #94a3b8;">
+          Site oficial: <a href="${siteUrl}" style="color: #64748b;">https://www.aquaflowmz.space</a>
+        </p>
+      </div>
+    `,
+    text: `Faltam poucos passos para começar.\n\nExmo(a). ${recipientName}, a conta foi criada com sucesso. Conclua a configuração da empresa para preparar os dados gerais, preços, regras de facturação e pagamentos: ${getAppUrl("/onboarding")}.\n\nApós a configuração, será possível registar clientes, contadores e leituras, emitir facturas e acompanhar cobranças.${emailFooterText(true)}`,
+  });
+
+  if (error) {
+    throw new Error(`Falha ao enviar o e-mail de boas-vindas via Resend: ${error.message}`);
+  }
+
+  return data;
+}
+
+interface SendOnboardingCompletedEmailParams {
+  to: string;
+  recipientName: string;
+  companyName: string;
+}
+
+export async function sendOnboardingCompletedEmail({
+  to,
+  recipientName,
+  companyName,
+}: SendOnboardingCompletedEmailParams) {
+  const from =
+    process.env.RESEND_FROM_EMAIL ?? "AquaFlow <noreply@mail.aquaflowmz.space>";
+  const safeRecipientName = escapeHtml(recipientName);
+  const safeCompanyName = escapeHtml(companyName);
+  const dashboardUrl = escapeHtml(getAppUrl("/dashboard"));
+  const siteUrl = escapeHtml(getAppUrl("/"));
+
+  const { data, error } = await resend.emails.send({
+    from,
+    to,
+    replyTo: supportEmail,
+    subject: "Configuração concluída — próximos passos essenciais",
+    html: `
+      <div style="max-width: 600px; margin: 0 auto; padding: 28px; font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937;">
+        <p style="margin: 0 0 8px; color: #176b4d; font-size: 13px; font-weight: bold; text-transform: uppercase;">Configuração concluída</p>
+        <h1 style="margin: 0 0 18px; font-size: 26px; line-height: 1.25; color: #111827;">${safeCompanyName} está pronta para operar</h1>
+        <p>Exmo(a). ${safeRecipientName},</p>
+        <p>A configuração inicial foi concluída. Os dados de preços, facturação, pagamentos e cobranças foram guardados e já podem ser utilizados na operação diária.</p>
+        <h2 style="margin-top: 24px; font-size: 18px; color: #111827;">Próximos passos recomendados</h2>
+        <ol style="margin: 10px 0 20px; padding-left: 22px;">
+          <li style="margin-bottom: 10px;"><strong>Registar clientes e contratos:</strong> associe cada cliente ao imóvel ou ligação correspondente.</li>
+          <li style="margin-bottom: 10px;"><strong>Cadastrar contadores:</strong> informe o número e a instalação de cada contador.</li>
+          <li style="margin-bottom: 10px;"><strong>Introduzir leituras:</strong> mantenha o consumo actualizado para gerar facturas corretas.</li>
+          <li style="margin-bottom: 10px;"><strong>Emitir e reconciliar facturas:</strong> valide as cobranças estimadas e registre pagamentos recebidos.</li>
+          <li style="margin-bottom: 10px;"><strong>Acompanhar relatórios:</strong> consulte atrasos, receitas e indicadores no painel administrativo.</li>
+        </ol>
+        <p style="margin: 24px 0;">
+          <a href="${dashboardUrl}" style="display: inline-block; padding: 13px 22px; border-radius: 6px; background: #176b4d; color: #ffffff !important; text-decoration: none; font-weight: bold;">
+            Abrir painel principal
+          </a>
+        </p>
+        <p style="font-size: 14px; color: #475569;">
+          Revise periodicamente as definições da empresa para manter os prazos, métodos de pagamento e regras de cobrança alinhados com a operação.
+        </p>
+        ${emailFooterHtml(true)}
+        <p style="font-size: 12px; color: #94a3b8;">
+          Site oficial: <a href="${siteUrl}" style="color: #64748b;">https://www.aquaflowmz.space</a>
+        </p>
+      </div>
+    `,
+    text: `Configuração concluída — ${companyName} está pronta para operar.\n\nExmo(a). ${recipientName}, os dados iniciais foram guardados. Próximos passos: registar clientes e contratos, cadastrar contadores, introduzir leituras, emitir e reconciliar facturas e acompanhar relatórios.\n\nAceda ao painel principal: ${getAppUrl("/dashboard")}.${emailFooterText(true)}`,
+  });
+
+  if (error) {
+    throw new Error(`Falha ao enviar o e-mail de conclusão do onboarding via Resend: ${error.message}`);
   }
 
   return data;

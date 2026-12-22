@@ -81,6 +81,7 @@ model User {
   marketingEmailOptIn    Boolean   @default(false)
   marketingEmailOptInAt  DateTime?
   marketingEmailOptOutAt DateTime?
+  welcomeEmailSentAt     DateTime?
 
   // Relations
   clients        Client[]        @relation("CreatedBy")
@@ -170,6 +171,7 @@ model Company {
   contactInvalidSince         DateTime?
   settingsOnboardingCompleted Boolean   @default(true)
   settingsOnboardingStep      Int       @default(0)
+  onboardingEmailSentAt       DateTime?
   invoiceSequence             Int       @default(0)
 
   trialEndsAt  DateTime?

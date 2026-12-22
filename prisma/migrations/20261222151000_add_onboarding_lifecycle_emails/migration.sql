@@ -1,0 +1,5 @@
+ALTER TABLE "user"
+ADD COLUMN IF NOT EXISTS "welcomeEmailSentAt" TIMESTAMP(3);
+
+ALTER TABLE "Company"
+ADD COLUMN IF NOT EXISTS "onboardingEmailSentAt" TIMESTAMP(3);

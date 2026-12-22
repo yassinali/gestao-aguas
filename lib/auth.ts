@@ -5,7 +5,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api"
 import type { BetterAuthPlugin } from "better-auth/types"
 import { randomBytes, randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
-import { sendOtpEmail, sendPasswordResetEmail } from "@/lib/mail"
+import { sendOtpEmail, sendPasswordResetEmail, sendWelcomeEmail } from "@/lib/mail"
 import { hashOtpLoginTicket, OTP_LOGIN_COOKIE } from "@/lib/auth-otp"
 import { getAuthOtpSettings } from "@/lib/auth-otp-settings"
 import { isStrongPassword, PASSWORD_POLICY_MESSAGE } from "@/lib/password-policy"
@@ -205,6 +205,36 @@ function createAuth(baseURL?: string) {
             data: settings.registrationOtpRequired
               ? user
               : { ...user, emailVerified: true },
+          }
+        },
+        after: async (user) => {
+          try {
+            const claimed = await prisma.user.updateMany({
+              where: {
+                id: user.id,
+                welcomeEmailSentAt: null,
+              },
+              data: {
+                welcomeEmailSentAt: new Date(),
+              },
+            })
+            if (claimed.count !== 1) return
+
+            await sendWelcomeEmail({
+              to: user.email,
+              recipientName: user.name || "Cliente",
+            })
+          } catch (error) {
+            await prisma.user.updateMany({
+              where: {
+                id: user.id,
+                welcomeEmailSentAt: { not: null },
+              },
+              data: {
+                welcomeEmailSentAt: null,
+              },
+            }).catch(() => undefined)
+            console.error("Falha ao enviar o e-mail de boas-vindas:", error)
           }
         },
       },

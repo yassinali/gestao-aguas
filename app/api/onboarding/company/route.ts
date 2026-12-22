@@ -19,6 +19,7 @@ import {
   isValidMozambiqueTaxId,
 } from "@/lib/mozambique-contact";
 import { normalizeBankAccounts, normalizePaymentNumbers } from "@/lib/company-payment-details";
+import { sendOnboardingCompletedEmail } from "@/lib/mail";
 
 type OnboardingStep = "general" | "pricing" | "billing" | "payments";
 
@@ -670,6 +671,64 @@ export async function PUT(request: Request) {
         { error: result.error },
         { status: result.status },
       );
+    }
+
+    if (result.settingsOnboardingCompleted) {
+      try {
+        const completion = await prisma.company.findUnique({
+          where: { id: companyId },
+          select: {
+            name: true,
+            onboardingEmailSentAt: true,
+          },
+        });
+        const recipient = await prisma.user.findUnique({
+          where: { id: session.user.id },
+          select: {
+            name: true,
+            email: true,
+          },
+        });
+
+        if (
+          completion &&
+          recipient &&
+          completion.onboardingEmailSentAt === null
+        ) {
+          const claimed = await prisma.company.updateMany({
+            where: {
+              id: companyId,
+              onboardingEmailSentAt: null,
+            },
+            data: {
+              onboardingEmailSentAt: new Date(),
+            },
+          });
+
+          if (claimed.count === 1) {
+            try {
+              await sendOnboardingCompletedEmail({
+                to: recipient.email,
+                recipientName: recipient.name,
+                companyName: completion.name,
+              });
+            } catch (emailError) {
+              await prisma.company.updateMany({
+                where: {
+                  id: companyId,
+                  onboardingEmailSentAt: { not: null },
+                },
+                data: {
+                  onboardingEmailSentAt: null,
+                },
+              }).catch(() => undefined);
+              throw emailError;
+            }
+          }
+        }
+      } catch (emailError) {
+        console.error("Falha ao enviar o e-mail de conclusão do onboarding:", emailError);
+      }
     }
 
     return NextResponse.json(result);
