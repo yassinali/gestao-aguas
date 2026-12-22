@@ -62,26 +62,47 @@ export const expireInvalidCompanyContacts = inngest.createFunction(
   },
 );
 
+const MAX_WINDOW_MINUTES = 100; // 22:00 até 23:40
+
+function randomDelayMinutes(maxMinutes: number) {
+  return Math.floor(Math.random() * (maxMinutes + 1)); // 0..100
+}
+
 export const runBilling = inngest.createFunction(
   {
     id: "billing",
-    triggers: [cron("0 22 * * *")],
+    triggers: [cron("TZ=Africa/Maputo 0 22 * * *")],
   },
-  async ({ step }) =>
-    step.run("run-billing", () => runCronRoute("billing", runBillingRoute)),
+  async ({ step }) => {
+    const delay = randomDelayMinutes(MAX_WINDOW_MINUTES);
+    if (delay > 0) {
+      await step.sleep("delay-billing-window", `${delay}m`);
+    }
+
+    return step.run("run-billing", () =>
+      runCronRoute("billing", runBillingRoute),
+    );
+  },
 );
 
 export const runCutNotices = inngest.createFunction(
   {
     id: "cut-notices",
-    triggers: [cron("0 22 * * *")],
+    triggers: [cron("TZ=Africa/Maputo 0 22 * * *")],
   },
-  async ({ step }) =>
-    step.run(
+  async ({ step }) => {
+    const delay = randomDelayMinutes(MAX_WINDOW_MINUTES);
+    if (delay > 0) {
+      await step.sleep("delay-cut-notices-window", `${delay}m`);
+    }
+
+    return step.run(
       "run-cut-notices",
       () => runCronRoute("cut-notices", runCutNoticesRoute),
-    ),
+    );
+  },
 );
+
 
 export const sendCutNotificationDigests = inngest.createFunction(
   {
