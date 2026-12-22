@@ -6,6 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+
+const COMPANY_PAGE_SIZE = 10;
 
 type Company = {
   id: string;
@@ -45,6 +48,7 @@ export default function CutNotificationEmailsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -82,6 +86,15 @@ export default function CutNotificationEmailsPage() {
         company.email.toLocaleLowerCase("pt").includes(query),
     );
   }, [companies, search]);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredCompanies.length / COMPANY_PAGE_SIZE),
+  );
+  const effectivePage = Math.min(currentPage, totalPages);
+  const visibleCompanies = useMemo(() => {
+    const start = (effectivePage - 1) * COMPANY_PAGE_SIZE;
+    return filteredCompanies.slice(start, start + COMPANY_PAGE_SIZE);
+  }, [effectivePage, filteredCompanies]);
 
   function setCompanyEmailType(
     companyId: string,
@@ -227,7 +240,10 @@ export default function CutNotificationEmailsPage() {
           </CardDescription>
           <Input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setCurrentPage(1);
+            }}
             placeholder="Pesquisar empresa ou e-mail"
             aria-label="Pesquisar empresa ou e-mail"
           />
@@ -248,7 +264,7 @@ export default function CutNotificationEmailsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredCompanies.map((company) => (
+                  {visibleCompanies.map((company) => (
                     <tr key={company.id} className="border-b last:border-0">
                       <td className="px-3 py-3">
                         <div className="font-medium">{company.name}</div>
@@ -290,9 +306,47 @@ export default function CutNotificationEmailsPage() {
             </div>
           )}
           {filteredCompanies.length > 0 && (
-            <p className="mt-3 text-xs text-neutral-medium">
-              A apresentar {filteredCompanies.length} de {companies.length} empresas.
-            </p>
+            <div className="mt-4 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-neutral-medium">
+                A apresentar {(effectivePage - 1) * COMPANY_PAGE_SIZE + 1}–
+                {Math.min(effectivePage * COMPANY_PAGE_SIZE, filteredCompanies.length)} de{" "}
+                {filteredCompanies.length} empresas
+                {search.trim() && ` (de ${companies.length} no total)`}
+              </p>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCurrentPage((page) => Math.max(1, page - 1))
+                    }
+                    disabled={effectivePage <= 1}
+                    aria-label="Página anterior"
+                  >
+                    <ChevronLeft className="mr-1 h-4 w-4" />
+                    Anterior
+                  </Button>
+                  <span className="text-sm text-neutral-medium">
+                    Página {effectivePage} de {totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCurrentPage((page) => Math.min(totalPages, page + 1))
+                    }
+                    disabled={effectivePage >= totalPages}
+                    aria-label="Página seguinte"
+                  >
+                    Seguinte
+                    <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
           <div className="mt-6 space-y-3">
             <Button onClick={saveSettings} disabled={loading || saving || !settings}>
