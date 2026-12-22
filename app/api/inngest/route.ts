@@ -6,6 +6,7 @@ import {
   runBilling,
   runCutNotices,
   runSubscriptionLifecycle,
+  sendCutNotificationDigests,
 } from "@/inngest/functions";
 import { inngest } from "@/inngest/client";
 
@@ -17,6 +18,7 @@ export const { GET, POST, PUT } = serve({
     expireInvalidCompanyContacts,
     runBilling,
     runCutNotices,
+    sendCutNotificationDigests,
     applyScheduledPlanPricing,
     cleanUpTicketImages,
     runSubscriptionLifecycle,

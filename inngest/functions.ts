@@ -4,6 +4,7 @@ import { GET as runCutNoticesRoute } from "@/app/api/cron/cut-notices/route";
 import { GET as runPlanPricingRoute } from "@/app/api/cron/plan-pricing/route";
 import { GET as runTicketImageCleanupRoute } from "@/app/api/cron/ticket-image-cleanup/route";
 import { runCompanyContactExpiration } from "@/lib/company-contact-expiration";
+import { sendCutNotificationEmailDigests } from "@/lib/cut-notification-email-digest";
 import {
   runSubscriptionLifecycle as processSubscriptionLifecycle,
 } from "@/lib/subscription-lifecycle";
@@ -80,6 +81,24 @@ export const runCutNotices = inngest.createFunction(
       "run-cut-notices",
       () => runCronRoute("cut-notices", runCutNoticesRoute),
     ),
+);
+
+export const sendCutNotificationDigests = inngest.createFunction(
+  {
+    id: "cut-notification-email-digests",
+    triggers: [cron("* * * * *")],
+    concurrency: { limit: 1 },
+  },
+  async ({ step }) =>
+    step.run("send-cut-notification-email-digests", async () => {
+      const result = await sendCutNotificationEmailDigests();
+      if (result.failures > 0) {
+        throw new Error(
+          `Cut notification email digest reported ${result.failures} failure(s).`,
+        );
+      }
+      return result;
+    }),
 );
 
 export const applyScheduledPlanPricing = inngest.createFunction(

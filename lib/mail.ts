@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resend } from "./resend";
 import { createMarketingUnsubscribeKey } from "./marketing";
 
@@ -298,6 +299,118 @@ export async function sendOnboardingCompletedEmail({
     throw new Error(`Falha ao enviar o e-mail de conclusão do onboarding via Resend: ${error.message}`);
   }
 
+  return data;
+}
+
+export interface CutNotificationDigestItem {
+  id: string;
+  clientName: string;
+  meterNumber: string;
+  meterSerialNumber: string;
+  amountMzn?: number;
+  createdAt: Date;
+}
+
+export async function sendCutNotificationDigestEmail({
+  to,
+  companyName,
+  kind,
+  items,
+  reportDate,
+}: {
+  to: string;
+  companyName: string;
+  kind: "notice" | "order";
+  items: CutNotificationDigestItem[];
+  reportDate: string;
+}) {
+  if (items.length === 0) {
+    throw new Error("Não é possível enviar um resumo sem registos.");
+  }
+
+  const isNotice = kind === "notice";
+  const title = isNotice
+    ? "Avisos de corte emitidos"
+    : "Ordens de corte emitidas";
+  const subject = `${title} — ${companyName} — ${reportDate}`;
+  const reportUrl = getAppUrl(
+    isNotice
+      ? "/dashboard/reports?type=notices"
+      : "/dashboard/reports?type=cutOrders",
+  );
+  const safeCompanyName = escapeHtml(companyName);
+  const safeReportUrl = escapeHtml(reportUrl);
+  const rowsHtml = items
+    .map((item) => {
+      const date = new Intl.DateTimeFormat("pt-MZ", {
+        dateStyle: "short",
+        timeZone: "Africa/Maputo",
+      }).format(item.createdAt);
+      return `<tr>
+        <td style="padding:10px;border-bottom:1px solid #e5e7eb">${escapeHtml(item.clientName)}</td>
+        <td style="padding:10px;border-bottom:1px solid #e5e7eb">${escapeHtml(item.meterNumber)}</td>
+        <td style="padding:10px;border-bottom:1px solid #e5e7eb">${escapeHtml(item.meterSerialNumber)}</td>
+        ${isNotice ? `<td style="padding:10px;border-bottom:1px solid #e5e7eb;text-align:right">${new Intl.NumberFormat("pt-MZ", { minimumFractionDigits: 2 }).format(item.amountMzn ?? 0)} MT</td>` : ""}
+        <td style="padding:10px;border-bottom:1px solid #e5e7eb">${date}</td>
+      </tr>`;
+    })
+    .join("");
+  const headers = [
+    "Cliente",
+    "N.º do contador",
+    "N.º de série",
+    ...(isNotice ? ["Dívida"] : []),
+    "Data de emissão",
+  ];
+  const safeHeaders = headers
+    .map((header) => `<th style="padding:10px;background:#f1f5f9;text-align:left">${header}</th>`)
+    .join("");
+  const textItems = items
+    .map((item, index) => {
+      const amount = isNotice
+        ? ` | Dívida: ${new Intl.NumberFormat("pt-MZ", { minimumFractionDigits: 2 }).format(item.amountMzn ?? 0)} MT`
+        : "";
+      return `${index + 1}. ${item.clientName} | Contador: ${item.meterNumber} | Série: ${item.meterSerialNumber}${amount} | Emitido: ${new Intl.DateTimeFormat("pt-MZ", { dateStyle: "short", timeZone: "Africa/Maputo" }).format(item.createdAt)}`;
+    })
+    .join("\n");
+  const idempotencyKey = createHash("sha256")
+    .update(`${kind}:${to}:${items.map((item) => item.id).sort().join(",")}`)
+    .digest("hex");
+  const from =
+    process.env.RESEND_FROM_EMAIL ?? "AquaFlow <faturas@mail.aquaflowmz.space>";
+  const { data, error } = await resend.emails.send(
+    {
+      from,
+      to,
+      replyTo: supportEmail,
+      subject,
+      html: `
+        <div style="max-width:760px;margin:0 auto;padding:28px;font-family:Arial,sans-serif;line-height:1.6;color:#1f2937">
+          <p style="margin:0 0 8px;color:#176b4d;font-size:13px;font-weight:bold;letter-spacing:1px">AQUAFLOW</p>
+          <h1 style="margin:0 0 16px;font-size:23px;color:#123b2d">${title}</h1>
+          <p>Exmos. Senhores,</p>
+          <p>Segue o relatório dos <strong>${items.length}</strong> ${isNotice ? "avisos de corte emitidos" : "ordens de corte emitidas"} para <strong>${safeCompanyName}</strong> em ${escapeHtml(reportDate)}.</p>
+          <div style="overflow-x:auto;margin:20px 0">
+            <table style="width:100%;border-collapse:collapse;font-size:13px">
+              <thead><tr>${safeHeaders}</tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <p style="margin:24px 0"><a href="${safeReportUrl}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#176b4d;color:#fff;text-decoration:none;font-weight:bold">Consultar relatório no sistema</a></p>
+          <hr style="border:0;border-top:1px solid #e5e7eb;margin:28px 0 16px">
+          <p style="font-size:12px;color:#64748b">Esta mensagem automática foi enviada porque a empresa está configurada para receber estes relatórios.</p>
+          <p style="font-size:12px;color:#64748b">Site: <a href="${escapeHtml(getAppUrl("/"))}" style="color:#176b4d">https://www.aquaflowmz.space</a></p>
+          <p style="font-size:12px;color:#94a3b8">© ${new Date().getFullYear()} AquaFlow. Todos os direitos reservados.</p>
+        </div>
+      `,
+      text: `${title}\n\nExmos. Senhores,\n\nSegue o relatório dos ${items.length} ${isNotice ? "avisos de corte emitidos" : "ordens de corte emitidas"} para ${companyName} em ${reportDate}.\n\n${headers.join(" | ")}\n${textItems}\n\nConsultar relatório: ${reportUrl}\n\nEsta mensagem automática foi enviada porque a empresa está configurada para receber estes relatórios.\nSite: ${getAppUrl("/")}`,
+    },
+    { idempotencyKey },
+  );
+
+  if (error) {
+    throw new Error(`Falha ao enviar o relatório de ${isNotice ? "avisos" : "ordens"} de corte: ${error.message}`);
+  }
   return data;
 }
 

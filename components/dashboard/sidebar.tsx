@@ -62,6 +62,7 @@ export function Sidebar({ userRole, isSuperAdmin = false, className, onNavigate 
       return [
         { href: "/dashboard/companies", label: "Empresas e planos", icon: Building2 },
         { href: "/dashboard/pricing", label: "Preços dos planos", icon: CreditCard },
+        { href: "/dashboard/cut-notification-emails", label: "Relatórios de corte por e-mail", icon: Mail },
         { href: "/dashboard/marketing", label: "Email marketing", icon: Mail },
         { href: "/dashboard/feedback", label: "Opiniões", icon: MessageSquare },
         { href: "/dashboard/auth-settings", label: "Segurança e OTP", icon: ShieldCheck },
