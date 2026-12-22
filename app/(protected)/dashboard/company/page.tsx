@@ -515,6 +515,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="+258 84 176 5234"
+                    disabled
                     aria-invalid={!isValidMozambiquePhone(settings.phone)}
                     aria-describedby={
                       !isValidMozambiquePhone(settings.phone)
@@ -541,6 +542,7 @@ export default function CompanyPage() {
                     })
                   }
                   placeholder="123 Rua da Água"
+                  disabled
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
@@ -556,6 +558,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="Maputo"
+                    disabled
                   />
                 </div>
                 <div>
@@ -570,6 +573,7 @@ export default function CompanyPage() {
                       })
                     }
                     placeholder="Maputo"
+                    disabled
                   />
                 </div>
               </div>
