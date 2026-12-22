@@ -139,7 +139,15 @@ function validateStep(
       logo: typeof data.logo === "string" && data.logo ? data.logo : null,
     };
 
-    if (Object.values(values).some((value) => !value)) {
+    if (
+      !values.name ||
+      !values.taxId ||
+      !values.email ||
+      !values.phone ||
+      !values.address ||
+      !values.city ||
+      !values.province
+    ) {
       return { success: false, error: "Preencha todos os dados gerais da empresa." };
     }
     if (!isValidEmail(values.email)) {

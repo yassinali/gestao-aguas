@@ -414,6 +414,8 @@ export default function OnboardingPage() {
     return "";
   };
 
+  const isCurrentStepComplete = !validateCurrentStep();
+
   async function sendCompanyEmailOtp() {
     setError("");
     if (!isValidEmail(values.email)) {
@@ -628,7 +630,13 @@ export default function OnboardingPage() {
             })}
           </div>
 
-          <form onSubmit={handleSaveStep} className="space-y-6">
+          <form
+            onSubmit={handleSaveStep}
+            onChange={() => {
+              if (error) setError("");
+            }}
+            className="space-y-6"
+          >
             {currentStep === 0 && (
               <section className="space-y-4">
                 <div>
@@ -1329,7 +1337,10 @@ export default function OnboardingPage() {
               >
                 Anterior
               </Button>
-              <Button type="submit" disabled={isSaving}>
+              <Button
+                type="submit"
+                disabled={isSaving || !isCurrentStepComplete}
+              >
                 {isSaving
                   ? "A guardar..."
                   : currentStep === steps.length - 1
