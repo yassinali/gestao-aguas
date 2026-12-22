@@ -73,11 +73,11 @@ const initialValues: OnboardingValues = {
   minimumCubicMeters: "",
   pricePerCubicMeter: "",
   enableEstimatedInvoices: "",
-  billingDay: "",
+  billingDay: "27",
   billingDueDay: "",
   billingDueNextMonth: "false",
-  estimatedInvoiceSampleSize: "",
-  lateFeePercentage: "",
+  estimatedInvoiceSampleSize: "4",
+  lateFeePercentage: "0",
   cutNoticeMinOverdueDays: "60",
   cutNoticeMinimumDebt: "",
   cutOrderDelayDays: "30",
@@ -124,18 +124,6 @@ const pricingFields: {
   { name: "minimumCharge", label: "Encargo mínimo (MT)", min: "0", step: "0.01" },
   { name: "minimumCubicMeters", label: "Consumo mínimo (m³)", min: "0", step: "1" },
   { name: "pricePerCubicMeter", label: "Preço por m³ (MT)", min: "0", step: "0.01" },
-];
-
-const billingFields: {
-  name: "billingDay" | "estimatedInvoiceSampleSize" | "lateFeePercentage";
-  label: string;
-  min: string;
-  max: string;
-  step: string;
-}[] = [
-  { name: "billingDay", label: "Dia mensal de início das cobranças", min: "1", max: "28", step: "1" },
-  { name: "estimatedInvoiceSampleSize", label: "Facturas usadas na estimativa", min: "3", max: "4", step: "1" },
-  { name: "lateFeePercentage", label: "Multa após o vencimento (%)", min: "0", max: "100", step: "0.01" },
 ];
 
 const paymentMethods: {
@@ -709,126 +697,258 @@ export default function OnboardingPage() {
             )}
 
             {currentStep === 2 && (
-              <section className="space-y-4">
+              <section className="space-y-5">
                 <div>
                   <h2 className="text-lg font-semibold">Facturação</h2>
                   <p className="text-sm text-neutral-medium">
-                    Preencha as regras de emissão e de estimativa.
+                    Configure por ordem: emissão das facturas, período de cobrança,
+                    multas e avisos de corte.
                   </p>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="enableEstimatedInvoices">
-                    Emitir facturas estimadas quando não houver leitura? *
-                  </Label>
-                  <select
-                    id="enableEstimatedInvoices"
-                    required
-                    value={values.enableEstimatedInvoices}
-                    onChange={(event) =>
-                      setValues((previous) => ({
-                        ...previous,
-                        enableEstimatedInvoices: event.target.value,
-                      }))
-                    }
-                    disabled={isSaving}
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">Seleccione uma opção</option>
-                    <option value="true">Sim</option>
-                    <option value="false">Não</option>
-                  </select>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {billingFields.map((field) => (
-                    <div key={field.name} className="space-y-2">
-                      <Label htmlFor={field.name}>{field.label} *</Label>
-                      <Input
-                        id={field.name}
-                        type="number"
-                        min={field.min}
-                        max={field.max}
-                        step={field.step}
+                <div className="rounded-lg border bg-neutral-50 p-4 space-y-4">
+                  <div>
+                    <h3 className="font-semibold">1. Emissão de facturas</h3>
+                    <p className="mt-1 text-xs text-neutral-medium">
+                      Defina como o sistema calcula uma factura quando não existe
+                      leitura do contador no período.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="enableEstimatedInvoices">
+                      Emitir facturas estimadas quando não houver leitura? *
+                    </Label>
+                    <select
+                      id="enableEstimatedInvoices"
+                      required
+                      value={values.enableEstimatedInvoices}
+                      onChange={(event) =>
+                        setValues((previous) => ({
+                          ...previous,
+                          enableEstimatedInvoices: event.target.value,
+                        }))
+                      }
+                      disabled={isSaving}
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">Seleccione uma opção</option>
+                      <option value="true">Sim, emitir automaticamente</option>
+                      <option value="false">Não emitir automaticamente</option>
+                    </select>
+                  </div>
+                  <div className="max-w-sm space-y-2">
+                      <Label htmlFor="estimatedInvoiceSampleSize">
+                        Facturas reais usadas na estimativa *
+                      </Label>
+                      <select
+                        id="estimatedInvoiceSampleSize"
                         required
-                        value={values[field.name]}
+                        value={values.estimatedInvoiceSampleSize}
                         onChange={(event) =>
                           setValues((previous) => ({
                             ...previous,
-                            [field.name]: event.target.value,
+                            estimatedInvoiceSampleSize: event.target.value,
                           }))
                         }
                         disabled={isSaving}
-                      />
-                    </div>
-                  ))}
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      >
+                        <option value="">Seleccione</option>
+                        <option value="3">Últimas 3 facturas</option>
+                        <option value="4">Últimas 4 facturas</option>
+                      </select>
+                      <p className="text-xs text-neutral-medium">
+                        O consumo estimado será calculado pela média do consumo das
+                        últimas 3 ou 4 facturas que tenham leituras reais.
+                      </p>
+                  </div>
                 </div>
-                <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="billingDueDay">Data limite mensal (dia, opcional)</Label>
-                    <Input
-                      id="billingDueDay"
-                      type="number"
-                      min="1"
-                      max="28"
-                      value={values.billingDueDay}
-                      onChange={(event) =>
-                        setValues((previous) => ({ ...previous, billingDueDay: event.target.value }))
-                      }
-                      disabled={isSaving}
-                    />
+
+                <div className="rounded-lg border bg-neutral-50 p-4 space-y-4">
+                  <div>
+                    <h3 className="font-semibold">2. Período de cobrança</h3>
+                    <p className="mt-1 text-xs text-neutral-medium">
+                      Defina o início e o fim do prazo mensal de pagamento.
+                    </p>
                   </div>
-                  {values.billingDueDay && Number(values.billingDueDay) > Number(values.billingDay) && (
-                    <label className="flex items-center gap-2 pt-7 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={values.billingDueNextMonth === "true"}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="billingDay">
+                        Dia mensal de início da cobrança *
+                      </Label>
+                      <Input
+                        id="billingDay"
+                        type="number"
+                        min="1"
+                        max="28"
+                        step="1"
+                        required
+                        value={values.billingDay}
                         onChange={(event) =>
                           setValues((previous) => ({
                             ...previous,
-                            billingDueNextMonth: String(event.target.checked),
+                            billingDay: event.target.value,
                           }))
                         }
                         disabled={isSaving}
-                        className="h-4 w-4"
                       />
-                      A data limite é no mês seguinte
-                    </label>
-                  )}
-                  <div className="space-y-2">
-                    <Label htmlFor="cutNoticeMinOverdueDays">Dias antes do aviso de corte *</Label>
+                      <p className="text-xs text-neutral-medium">
+                        Dia em que o sistema inicia a emissão mensal.
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="billingDueDay">
+                        Dia mensal de fim da cobrança / vencimento
+                      </Label>
+                      <Input
+                        id="billingDueDay"
+                        type="number"
+                        min="1"
+                        max="28"
+                        step="1"
+                        value={values.billingDueDay}
+                        onChange={(event) =>
+                          setValues((previous) => ({
+                            ...previous,
+                            billingDueDay: event.target.value,
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                      <p className="text-xs text-neutral-medium">
+                        Último dia para pagamento. Se ficar vazio, mantém-se o
+                        prazo padrão de 15 dias.
+                      </p>
+                    </div>
+                  </div>
+                  {values.billingDueDay &&
+                    Number(values.billingDueDay) < Number(values.billingDay) && (
+                      <p className="text-xs text-neutral-medium">
+                        Como o fim da cobrança é anterior ao início, o vencimento
+                        será no mês seguinte.
+                      </p>
+                    )}
+                  {values.billingDueDay &&
+                    Number(values.billingDueDay) === Number(values.billingDay) && (
+                      <p className="text-xs text-red-700">
+                        O dia de fim da cobrança deve ser diferente do dia de início.
+                      </p>
+                    )}
+                  {values.billingDueDay &&
+                    Number(values.billingDueDay) > Number(values.billingDay) && (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={values.billingDueNextMonth === "true"}
+                          onChange={(event) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              billingDueNextMonth: String(event.target.checked),
+                            }))
+                          }
+                          disabled={isSaving}
+                          className="h-4 w-4"
+                        />
+                        O fim da cobrança ocorre no mês seguinte
+                      </label>
+                    )}
+                </div>
+
+                <div className="rounded-lg border bg-neutral-50 p-4 space-y-4">
+                  <div>
+                    <h3 className="font-semibold">3. Multas</h3>
+                    <p className="mt-1 text-xs text-neutral-medium">
+                      Configure a multa aplicada após o vencimento da factura.
+                    </p>
+                  </div>
+                  <div className="max-w-sm space-y-2">
+                    <Label htmlFor="lateFeePercentage">
+                      Multa após o vencimento (%) *
+                    </Label>
                     <Input
-                      id="cutNoticeMinOverdueDays"
+                      id="lateFeePercentage"
                       type="number"
-                      min="1"
-                      max="365"
-                      value={values.cutNoticeMinOverdueDays}
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      required
+                      value={values.lateFeePercentage}
                       onChange={(event) =>
                         setValues((previous) => ({
                           ...previous,
-                          cutNoticeMinOverdueDays: event.target.value,
+                          lateFeePercentage: event.target.value,
                         }))
                       }
                       disabled={isSaving}
                     />
+                    <p className="text-xs text-neutral-medium">
+                      Aplicada uma única vez ao saldo em aberto no dia seguinte
+                      ao vencimento. Use 0 para desactivar.
+                    </p>
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="cutOrderDelayDays">Dias após o aviso para o corte *</Label>
-                    <Input
-                      id="cutOrderDelayDays"
-                      type="number"
-                      min="1"
-                      max="365"
-                      value={values.cutOrderDelayDays}
-                      onChange={(event) =>
-                        setValues((previous) => ({
-                          ...previous,
-                          cutOrderDelayDays: event.target.value,
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
+                </div>
+
+                <div className="rounded-lg border bg-neutral-50 p-4 space-y-4">
+                  <div>
+                    <h3 className="font-semibold">4. Avisos e ordens de corte</h3>
+                    <p className="mt-1 text-xs text-neutral-medium">
+                      Configure quando avisar o cliente e quando criar a ordem de
+                      corte após uma dívida continuar por pagar.
+                    </p>
                   </div>
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label htmlFor="cutNoticeMinimumDebt">Dívida mínima para aviso (MT, opcional)</Label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="cutNoticeMinOverdueDays">
+                        Dias para emitir o aviso após o vencimento *
+                      </Label>
+                      <Input
+                        id="cutNoticeMinOverdueDays"
+                        type="number"
+                        min="1"
+                        max="365"
+                        required
+                        value={values.cutNoticeMinOverdueDays}
+                        onChange={(event) =>
+                          setValues((previous) => ({
+                            ...previous,
+                            cutNoticeMinOverdueDays: event.target.value,
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                      <p className="text-xs text-neutral-medium">
+                        Conta a partir da próxima factura mensal após o vencimento.
+                        Padrão: 60 dias.
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="cutOrderDelayDays">
+                        Dias após o aviso para emitir a ordem de corte *
+                      </Label>
+                      <Input
+                        id="cutOrderDelayDays"
+                        type="number"
+                        min="1"
+                        max="365"
+                        required
+                        value={values.cutOrderDelayDays}
+                        onChange={(event) =>
+                          setValues((previous) => ({
+                            ...previous,
+                            cutOrderDelayDays: event.target.value,
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                      <p className="text-xs text-neutral-medium">
+                        Só cria a ordem se a dívida continuar por pagar. Padrão:
+                        30 dias.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="max-w-sm space-y-2">
+                    <Label htmlFor="cutNoticeMinimumDebt">
+                      Dívida mínima para emitir avisos (MT, opcional)
+                    </Label>
                     <Input
                       id="cutNoticeMinimumDebt"
                       type="number"
@@ -843,6 +963,10 @@ export default function OnboardingPage() {
                       }
                       disabled={isSaving}
                     />
+                    <p className="text-xs text-neutral-medium">
+                      Inclui o saldo principal e multas. Deixe vazio para não exigir
+                      um valor mínimo.
+                    </p>
                   </div>
                 </div>
               </section>
