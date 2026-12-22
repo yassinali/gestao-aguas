@@ -28,11 +28,16 @@ type SettingsResponse = {
 };
 
 function minuteToTime(minute: number) {
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  const safe = Number.isFinite(minute) ? Math.min(1439, Math.max(0, Math.floor(minute))) : 0;
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
-function timeToMinute(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
+function timeToMinute(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
   return hours * 60 + minutes;
 }
 
@@ -94,6 +99,20 @@ export default function CutNotificationEmailsPage() {
     if (!settings) return;
     setError("");
     setNotice("");
+
+    if (settings.startMinute >= settings.endMinute) {
+      setError("O início do envio deve ser anterior ao fim do envio.");
+      return;
+    }
+    if (
+      !Number.isInteger(settings.delaySeconds) ||
+      settings.delaySeconds < 2 ||
+      settings.delaySeconds > 30
+    ) {
+      setError("O atraso entre e-mails deve ser um número inteiro entre 2 e 30 segundos.");
+      return;
+    }
+
     setSaving(true);
     try {
       const response = await fetch("/api/super-admin/cut-notification-emails", {
@@ -113,7 +132,7 @@ export default function CutNotificationEmailsPage() {
       if (!response.ok) throw new Error(result.error || "Não foi possível guardar as configurações.");
       setSettings(result.settings);
       setCompanies(result.companies);
-      setNotice("Configurações guardadas.");
+      setNotice("Configurações guardadas e agendamento actualizado.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Não foi possível guardar as configurações.");
     } finally {
@@ -150,9 +169,12 @@ export default function CutNotificationEmailsPage() {
                   min="00:00"
                   max="23:58"
                   value={minuteToTime(settings.startMinute)}
-                  onChange={(event) =>
-                    setSettings({ ...settings, startMinute: timeToMinute(event.target.value) })
-                  }
+                  onChange={(event) => {
+                    const parsed = timeToMinute(event.target.value);
+                    if (parsed !== null) {
+                      setSettings({ ...settings, startMinute: parsed });
+                    }
+                  }}
                   disabled={saving}
                 />
               </div>
@@ -164,9 +186,12 @@ export default function CutNotificationEmailsPage() {
                   min="00:01"
                   max="23:59"
                   value={minuteToTime(settings.endMinute)}
-                  onChange={(event) =>
-                    setSettings({ ...settings, endMinute: timeToMinute(event.target.value) })
-                  }
+                  onChange={(event) => {
+                    const parsed = timeToMinute(event.target.value);
+                    if (parsed !== null) {
+                      setSettings({ ...settings, endMinute: parsed });
+                    }
+                  }}
                   disabled={saving}
                 />
               </div>
@@ -179,9 +204,12 @@ export default function CutNotificationEmailsPage() {
                   max={30}
                   step={1}
                   value={settings.delaySeconds}
-                  onChange={(event) =>
-                    setSettings({ ...settings, delaySeconds: Number(event.target.value) })
-                  }
+                  onChange={(event) => {
+                    const raw = Number(event.target.value);
+                    if (Number.isFinite(raw)) {
+                      setSettings({ ...settings, delaySeconds: Math.trunc(raw) });
+                    }
+                  }}
                   disabled={saving}
                 />
                 <p className="text-xs text-neutral-medium">Mínimo: 2 segundos. Máximo: 30 segundos.</p>

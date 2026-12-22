@@ -13,6 +13,18 @@ import { inngest } from "./client";
 
 type CronRouteHandler = (request: Request) => Promise<Response>;
 
+const MAPUTO_TIME_ZONE = "Africa/Maputo";
+const MAPUTO_UTC_OFFSET = "+02:00";
+
+type ScheduleEventData = {
+  id?: string;
+  source?: "admin" | "auto";
+  startMinute?: number;
+  endMinute?: number;
+  delaySeconds?: number;
+  timezone?: string;
+};
+
 async function runCronRoute(name: string, handler: CronRouteHandler) {
   const secret = process.env.CRON_SECRET;
   if (!secret) {
@@ -45,6 +57,140 @@ async function runCronRoute(name: string, handler: CronRouteHandler) {
   return result;
 }
 
+function getMaputoDateParts(now = new Date()) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: MAPUTO_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
+  const parts = Object.fromEntries(
+    formatter
+      .formatToParts(now)
+      .filter((p) => p.type !== "literal")
+      .map((p) => [p.type, p.value]),
+  );
+
+  const year = Number(parts.year);
+  const month = Number(parts.month);
+  const day = Number(parts.day);
+  const nowSeconds =
+    Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second);
+
+  return { year, month, day, nowSeconds };
+}
+
+function addDaysToYmd(year: number, month: number, day: number, daysToAdd: number) {
+  const utcDate = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+  return {
+    year: utcDate.getUTCFullYear(),
+    month: String(utcDate.getUTCMonth() + 1).padStart(2, "0"),
+    day: String(utcDate.getUTCDate()).padStart(2, "0"),
+  };
+}
+
+async function calculateNextRunTimestamp(payload?: ScheduleEventData): Promise<string> {
+  const dbSettings = await prisma.platformPlanSettings.findUnique({
+    where: { id: "global" },
+    select: {
+      cutEmailStartMinute: true,
+      cutEmailEndMinute: true,
+      cutEmailDelaySeconds: true,
+    },
+  });
+
+  const startMinute = payload?.startMinute ?? dbSettings?.cutEmailStartMinute;
+  const endMinute = payload?.endMinute ?? dbSettings?.cutEmailEndMinute;
+  const delaySeconds = payload?.delaySeconds ?? dbSettings?.cutEmailDelaySeconds ?? 2;
+
+  if (
+    typeof startMinute !== "number" ||
+    typeof endMinute !== "number" ||
+    startMinute < 0 ||
+    endMinute > 23 * 60 + 59 ||
+    startMinute >= endMinute
+  ) {
+    throw new Error("Janela de horário inválida para calculateNextRunTimestamp.");
+  }
+
+  const now = new Date();
+  const { year, month, day, nowSeconds } = getMaputoDateParts(now);
+  const startSec = startMinute * 60;
+  const endSec = Math.max(startSec, endMinute * 60 - delaySeconds);
+
+  let dayOffset = 0;
+  let minSec = Math.max(startSec, nowSeconds);
+  let maxSec = endSec;
+
+  if (nowSeconds > endSec) {
+    dayOffset = 1;
+    minSec = startSec;
+    maxSec = endSec;
+  }
+
+  const span = Math.max(0, maxSec - minSec);
+  const chosenSec = minSec + (span === 0 ? 0 : Math.floor(Math.random() * (span + 1)));
+
+  const hh = String(Math.floor(chosenSec / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((chosenSec % 3600) / 60)).padStart(2, "0");
+  const ss = String(chosenSec % 60).padStart(2, "0");
+
+  const targetDate = addDaysToYmd(year, month, day, dayOffset);
+  return `${targetDate.year}-${targetDate.month}-${targetDate.day}T${hh}:${mm}:${ss}${MAPUTO_UTC_OFFSET}`;
+}
+
+export const runDailyJobs = inngest.createFunction(
+  {
+    id: "daily-billing-and-cuts",
+    triggers: [{ event: "app/schedule.updated" }],
+    cancelOn: [
+      {
+        event: "app/schedule.updated",
+        if: "async.data.id == event.data.id",
+      },
+    ],
+  },
+  async ({ event, step }) => {
+    const payload = (event.data ?? {}) as ScheduleEventData;
+    const scheduleId = payload.id ?? "global";
+
+    const runAt = await step.run("calc-next-run", () =>
+      calculateNextRunTimestamp(payload),
+    );
+
+    await step.sleepUntil("wait-until-window", runAt);
+
+    await step.run("run-billing", () =>
+      runCronRoute("billing", runBillingRoute),
+    );
+
+    await step.run("run-cut-notices", () =>
+      runCronRoute("cut-notices", runCutNoticesRoute),
+    );
+
+    await step.run("schedule-next-day", async () => {
+      await inngest.send({
+        name: "app/schedule.updated",
+        data: {
+          id: scheduleId,
+          source: "auto",
+          startMinute: payload.startMinute,
+          endMinute: payload.endMinute,
+          delaySeconds: payload.delaySeconds,
+          timezone: MAPUTO_TIME_ZONE,
+        },
+      });
+    });
+
+    return { scheduledFor: runAt, status: "completed" };
+  },
+);
+
 export const expireInvalidCompanyContacts = inngest.createFunction(
   {
     id: "company-contact-expiration",
@@ -62,151 +208,6 @@ export const expireInvalidCompanyContacts = inngest.createFunction(
     });
   },
 );
-
-const MAPUTO_TIME_ZONE = "Africa/Maputo";
-const MAPUTO_UTC_OFFSET_MS = 2 * 60 * 60 * 1000;
-
-async function getConfiguredWindowWaitSeconds() {
-  const settings = await prisma.platformPlanSettings.findUnique({
-    where: { id: "global" },
-    select: {
-      cutEmailStartMinute: true,
-      cutEmailEndMinute: true,
-      cutEmailDelaySeconds: true,
-    },
-  });
-  if (!settings) {
-    throw new Error("As configurações globais do horário de envio não existem.");
-  }
-  if (
-    settings.cutEmailStartMinute < 0 ||
-    settings.cutEmailEndMinute > 23 * 60 + 59 ||
-    settings.cutEmailStartMinute >= settings.cutEmailEndMinute ||
-    settings.cutEmailDelaySeconds < 2 ||
-    settings.cutEmailDelaySeconds > 30
-  ) {
-    throw new Error("As configurações do horário de envio são inválidas.");
-  }
-
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: MAPUTO_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const localDate = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value]),
-  );
-  const [year, month, day] = `${localDate.year}-${localDate.month}-${localDate.day}`
-    .split("-")
-    .map(Number);
-  const maputoMidnight = Date.UTC(year, month - 1, day) - MAPUTO_UTC_OFFSET_MS;
-  const windowStart =
-    maputoMidnight + settings.cutEmailStartMinute * 60 * 1000;
-  const windowEnd =
-    maputoMidnight + settings.cutEmailEndMinute * 60 * 1000;
-  const latestRunAt = windowEnd - settings.cutEmailDelaySeconds * 1000;
-  const earliestRunAt = Math.max(now.getTime(), windowStart);
-
-  if (earliestRunAt > latestRunAt) return null;
-
-  const maxDelaySeconds = Math.floor((latestRunAt - earliestRunAt) / 1000);
-  const randomOffsetSeconds = Math.floor(
-    Math.random() * (maxDelaySeconds + 1),
-  );
-  const targetRunAt = earliestRunAt + randomOffsetSeconds * 1000;
-  return Math.max(0, Math.ceil((targetRunAt - now.getTime()) / 1000));
-}
-
-async function isInsideConfiguredWindow() {
-  const settings = await prisma.platformPlanSettings.findUnique({
-    where: { id: "global" },
-    select: {
-      cutEmailStartMinute: true,
-      cutEmailEndMinute: true,
-    },
-  });
-  if (!settings) {
-    throw new Error("As configurações globais do horário de envio não existem.");
-  }
-
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: MAPUTO_TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-  const localTime = Object.fromEntries(
-    parts.map(({ type, value }) => [type, value]),
-  );
-  const currentMinute =
-    Number(localTime.hour) * 60 + Number(localTime.minute);
-  return (
-    currentMinute >= settings.cutEmailStartMinute &&
-    currentMinute < settings.cutEmailEndMinute
-  );
-}
-
-export const runBilling = inngest.createFunction(
-  {
-    id: "billing",
-    triggers: [cron("TZ=Africa/Maputo 0 0 * * *")],
-  },
-  async ({ step }) => {
-    const waitSeconds = await step.run(
-      "calculate-billing-window",
-      getConfiguredWindowWaitSeconds,
-    );
-    if (waitSeconds === null) {
-      return { skipped: true, reason: "outside-configured-window" };
-    }
-    if (waitSeconds > 0) {
-      await step.sleep("delay-billing-window", `${waitSeconds}s`);
-    }
-    const shouldRun = await step.run(
-      "validate-billing-window",
-      isInsideConfiguredWindow,
-    );
-    if (!shouldRun) return { skipped: true, reason: "outside-configured-window" };
-
-    return step.run("run-billing", () =>
-      runCronRoute("billing", runBillingRoute),
-    );
-  },
-);
-
-export const runCutNotices = inngest.createFunction(
-  {
-    id: "cut-notices",
-    triggers: [cron("TZ=Africa/Maputo 0 0 * * *")],
-  },
-  async ({ step }) => {
-    const waitSeconds = await step.run(
-      "calculate-cut-notices-window",
-      getConfiguredWindowWaitSeconds,
-    );
-    if (waitSeconds === null) {
-      return { skipped: true, reason: "outside-configured-window" };
-    }
-    if (waitSeconds > 0) {
-      await step.sleep("delay-cut-notices-window", `${waitSeconds}s`);
-    }
-    const shouldRun = await step.run(
-      "validate-cut-notices-window",
-      isInsideConfiguredWindow,
-    );
-    if (!shouldRun) {
-      return { skipped: true, reason: "outside-configured-window" };
-    }
-
-    return step.run(
-      "run-cut-notices",
-      () => runCronRoute("cut-notices", runCutNoticesRoute),
-    );
-  },
-);
-
 
 export const sendCutNotificationDigests = inngest.createFunction(
   {

@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { inngest } from "@/inngest/client";
 import { prisma } from "@/lib/prisma";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { NextResponse } from "next/server";
@@ -144,6 +145,22 @@ export async function PUT(request: Request) {
       });
     }
   });
+
+  try {
+    await inngest.send({
+      name: "app/schedule.updated",
+      data: {
+        id: SETTINGS_ID,
+        source: "admin",
+        startMinute,
+        endMinute,
+        delaySeconds,
+        timezone: "Africa/Maputo",
+      },
+    });
+  } catch (err) {
+    console.error("Falha ao notificar o Inngest sobre atualização de horário:", err);
+  }
 
   return GET(request);
 }

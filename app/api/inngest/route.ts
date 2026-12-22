@@ -1,23 +1,19 @@
 import { serve } from "inngest/next";
+import { inngest } from "@/inngest/client";
 import {
   applyScheduledPlanPricing,
   cleanUpTicketImages,
   expireInvalidCompanyContacts,
-  runBilling,
-  runCutNotices,
+  runDailyJobs,
   runSubscriptionLifecycle,
   sendCutNotificationDigests,
 } from "@/inngest/functions";
-import { inngest } from "@/inngest/client";
-
-export const maxDuration = 60;
 
 export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
+    runDailyJobs,
     expireInvalidCompanyContacts,
-    runBilling,
-    runCutNotices,
     sendCutNotificationDigests,
     applyScheduledPlanPricing,
     cleanUpTicketImages,
