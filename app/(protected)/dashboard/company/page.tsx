@@ -475,6 +475,7 @@ export default function CompanyPage() {
                         ? "taxId-error"
                         : undefined
                     }
+                     disabled
                   />
                   {!isValidMozambiqueTaxId(settings.taxId) && (
                     <p id="taxId-error" className="mt-1 text-sm text-red-700">
