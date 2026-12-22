@@ -126,7 +126,7 @@ export default function CutNotificationEmailsPage() {
       <div>
         <h1 className="text-2xl font-bold">Relatórios de avisos e ordens de corte</h1>
         <p className="mt-1 text-sm text-neutral-medium">
-          Defina as empresas destinatárias e o horário dos e-mails. Os envios ocorrem no horário de Moçambique, sempre dentro da janela das 22:00 às 23:50.
+          Defina as empresas destinatárias e o intervalo diário dos envios. O Inngest selecciona aleatoriamente os horários dentro do período configurado, usando o horário de Moçambique.
         </p>
       </div>
 
@@ -134,7 +134,7 @@ export default function CutNotificationEmailsPage() {
         <CardHeader>
           <CardTitle>Horário e intervalo entre e-mails</CardTitle>
           <CardDescription>
-            A fila é processada automaticamente durante o período definido. Os relatórios incluem os registos emitidos no próprio dia.
+            Defina um intervalo no mesmo dia. O atraso configurado é respeitado entre os e-mails e no agendamento das tarefas.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-5 sm:grid-cols-3">
@@ -147,8 +147,8 @@ export default function CutNotificationEmailsPage() {
                 <Input
                   id="digest-start"
                   type="time"
-                  min="22:00"
-                  max="23:49"
+                  min="00:00"
+                  max="23:58"
                   value={minuteToTime(settings.startMinute)}
                   onChange={(event) =>
                     setSettings({ ...settings, startMinute: timeToMinute(event.target.value) })
@@ -161,8 +161,8 @@ export default function CutNotificationEmailsPage() {
                 <Input
                   id="digest-end"
                   type="time"
-                  min="22:01"
-                  max="23:50"
+                  min="00:01"
+                  max="23:59"
                   value={minuteToTime(settings.endMinute)}
                   onChange={(event) =>
                     setSettings({ ...settings, endMinute: timeToMinute(event.target.value) })

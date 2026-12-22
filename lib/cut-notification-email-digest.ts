@@ -41,15 +41,20 @@ function getMaputoDate(now: Date) {
   };
 }
 
-function getMaputoMinute(now: Date) {
+function getMaputoSecondOfDay(now: Date) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
   }).formatToParts(now);
   const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return Number(values.hour) * 60 + Number(values.minute);
+  return (
+    Number(values.hour) * 60 * 60 +
+    Number(values.minute) * 60 +
+    Number(values.second)
+  );
 }
 
 function getNoticeItem(notice: {
@@ -251,10 +256,12 @@ export async function sendCutNotificationEmailDigests() {
     throw new Error("As configurações de envio dos relatórios não existem.");
   }
 
-  const currentMinute = getMaputoMinute(now);
+  const currentSecond = getMaputoSecondOfDay(now);
+  const startSecond = settings.cutEmailStartMinute * 60;
+  const endSecond = settings.cutEmailEndMinute * 60;
   if (
-    currentMinute < settings.cutEmailStartMinute ||
-    currentMinute >= settings.cutEmailEndMinute
+    currentSecond < startSecond ||
+    currentSecond >= endSecond
   ) {
     return { sent: 0, failures: 0, skipped: true };
   }
@@ -287,7 +294,7 @@ export async function sendCutNotificationEmailDigests() {
 
   const minuteOffset = Math.max(
     0,
-    Math.floor((currentMinute - settings.cutEmailStartMinute)),
+    Math.floor((currentSecond - startSecond) / 60),
   );
   const firstTask = (minuteOffset * MAX_EMAILS_PER_RUN) % tasks.length;
   let sent = 0;
@@ -298,6 +305,7 @@ export async function sendCutNotificationEmailDigests() {
     visited < tasks.length && attempted < MAX_EMAILS_PER_RUN;
     index = (index + 1) % tasks.length
   ) {
+    if (getMaputoSecondOfDay(new Date()) >= endSecond) break;
     visited += 1;
     attempted += 1;
     const task = tasks[index];
@@ -317,6 +325,8 @@ export async function sendCutNotificationEmailDigests() {
       );
     }
     if (attempted < MAX_EMAILS_PER_RUN) {
+      const secondsUntilEnd = endSecond - getMaputoSecondOfDay(new Date());
+      if (secondsUntilEnd <= settings.cutEmailDelaySeconds) break;
       await new Promise((resolve) =>
         setTimeout(resolve, settings.cutEmailDelaySeconds * 1000),
       );

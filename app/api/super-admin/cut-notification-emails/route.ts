@@ -4,8 +4,8 @@ import { isSuperAdminEmail } from "@/lib/super-admin";
 import { NextResponse } from "next/server";
 
 const SETTINGS_ID = "global";
-const MINUTE_START = 22 * 60;
-const MINUTE_END = 23 * 60 + 50;
+const MINUTE_START = 0;
+const MINUTE_END = 23 * 60 + 59;
 
 async function requireSuperAdmin(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
@@ -100,7 +100,7 @@ export async function PUT(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Indique horários entre 22:00 e 23:50, um intervalo válido, atraso entre 2 e 30 segundos e empresas válidas.",
+          "Indique um intervalo no mesmo dia entre 00:00 e 23:59, atraso entre 2 e 30 segundos e empresas válidas.",
       },
       { status: 400 },
     );
