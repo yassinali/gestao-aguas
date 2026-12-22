@@ -207,7 +207,7 @@ export default function MarketingPage() {
         <CardHeader>
           <CardTitle>Rever mensagem</CardTitle>
           <CardDescription>
-            Confirme o conteúdo. O link de descadastro é acrescentado automaticamente.
+            Confirme o conteúdo. O link para cancelar a subscrição é acrescentado automaticamente.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

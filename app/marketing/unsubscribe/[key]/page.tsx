@@ -106,12 +106,20 @@ export default async function MarketingUnsubscribePage({
         <section className="mx-auto w-full max-w-xl rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
           <p className="text-sm font-bold tracking-widest text-emerald-800">AQUAFLOW</p>
           <h1 className="mt-3 text-2xl font-semibold text-slate-900">
-            Descadastro concluído
+            Subscrição cancelada
           </h1>
           <p className="mt-4 text-slate-600">
-            Os e-mails de marketing foram desactivados para esta conta. Esta
-            chave já foi utilizada e não poderá ser usada novamente.
+            Os e-mails de marketing foram desactivados para esta conta.
+            A comunicação sobre a conta e informações essenciais permanecerão disponíveis.
           </p>
+          <div className="mt-6">
+            <a
+              href="/"
+              className="inline-flex rounded-md bg-emerald-800 px-5 py-3 font-semibold text-white hover:bg-emerald-900"
+            >
+              Voltar ao início
+            </a>
+          </div>
         </section>
       </main>
     );
@@ -123,11 +131,26 @@ export default async function MarketingUnsubscribePage({
         <section className="mx-auto w-full max-w-xl rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
           <p className="text-sm font-bold tracking-widest text-emerald-800">AQUAFLOW</p>
           <h1 className="mt-3 text-2xl font-semibold text-slate-900">
-            Esta chave já não está disponível
+            Este link já não está disponível
           </h1>
           <p className="mt-4 text-slate-600">
-            A chave pode ter sido utilizada anteriormente ou ter expirado.
+            Este link pode ter sido utilizado anteriormente ou ter expirado.
+            Cada pedido para cancelar a subscrição só pode ser concluído uma vez.
           </p>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <a
+              href="/auth/sign-in"
+              className="rounded-md bg-emerald-800 px-5 py-3 text-center font-semibold text-white hover:bg-emerald-900"
+            >
+              Iniciar sessão
+            </a>
+            <a
+              href="/"
+              className="rounded-md border border-slate-300 px-5 py-3 text-center font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Voltar ao início
+            </a>
+          </div>
         </section>
       </main>
     );
@@ -147,7 +170,7 @@ export default async function MarketingUnsubscribePage({
         {hasPendingCookie && (
           <p className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">
             O consentimento foi registado nesta página. Confirme novamente para
-            concluir o descadastro depois de iniciar sessão.
+            concluir o cancelamento da subscrição depois de iniciar sessão.
           </p>
         )}
         <form action={confirmUnsubscribe} className="mt-6">
@@ -167,7 +190,7 @@ export default async function MarketingUnsubscribePage({
             type="submit"
             className="mt-5 rounded-md bg-emerald-800 px-5 py-3 font-semibold text-white hover:bg-emerald-900"
           >
-            Confirmar descadastro
+            Cancelar subscrição
           </button>
         </form>
       </section>

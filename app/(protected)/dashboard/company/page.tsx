@@ -168,7 +168,7 @@ export default function CompanyPage() {
       toast(
         data.optedIn
           ? "Consentimento para e-mails de marketing guardado."
-          : "Descadastro de e-mails de marketing guardado.",
+          : "A subscrição de e-mails de marketing foi cancelada.",
       );
     } catch (error) {
       setMarketingPreferenceError(
