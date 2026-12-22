@@ -203,8 +203,17 @@ function createAuth(baseURL?: string) {
           const settings = await getAuthOtpSettings()
           return {
             data: settings.registrationOtpRequired
-              ? user
-              : { ...user, emailVerified: true },
+              ? {
+                  ...user,
+                  marketingEmailOptIn: true,
+                  marketingEmailOptInAt: new Date(),
+                }
+              : {
+                  ...user,
+                  emailVerified: true,
+                  marketingEmailOptIn: true,
+                  marketingEmailOptInAt: new Date(),
+                },
           }
         },
         after: async (user) => {
@@ -223,6 +232,7 @@ function createAuth(baseURL?: string) {
             await sendWelcomeEmail({
               to: user.email,
               recipientName: user.name || "Cliente",
+              userId: user.id,
             })
           } catch (error) {
             await prisma.user.updateMany({

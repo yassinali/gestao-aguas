@@ -78,10 +78,11 @@ model User {
   city                   String?
   province               String?
   postalCode             String?
-  marketingEmailOptIn    Boolean   @default(false)
+  marketingEmailOptIn    Boolean   @default(true)
   marketingEmailOptInAt  DateTime?
   marketingEmailOptOutAt DateTime?
   welcomeEmailSentAt     DateTime?
+  marketingUnsubscribeKeys MarketingUnsubscribeKey[]
 
   // Relations
   clients        Client[]        @relation("CreatedBy")
@@ -102,6 +103,19 @@ model User {
   @@index([email])
   @@index([role, marketingEmailOptIn, emailVerified, companyId])
   @@map("user")
+}
+
+model MarketingUnsubscribeKey {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([usedAt])
+  @@index([expiresAt])
 }
 
 enum UserRole {

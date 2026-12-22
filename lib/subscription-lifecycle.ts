@@ -20,6 +20,7 @@ const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 const RECENT_ACCESS_WINDOW_MILLISECONDS = 3 * DAY_IN_MILLISECONDS;
 
 interface NoticeRecipient {
+  userId: string | null;
   email: string;
   name: string;
   inactive: boolean;
@@ -30,6 +31,7 @@ function getNoticeRecipients(
     name: string;
     email: string;
     users: Array<{
+      id: string;
       name: string;
       email: string;
       sessions: Array<{ updatedAt: Date }>;
@@ -47,7 +49,11 @@ function getNoticeRecipients(
   const companyEmail = normalizeEmail(company.email);
 
   if (isValidEmail(companyEmail)) {
+    const companyEmailUser = company.users.find(
+      (user) => normalizeEmail(user.email) === companyEmail,
+    );
     recipients.set(companyEmail, {
+      userId: companyEmailUser?.id ?? null,
       email: companyEmail,
       name: company.name,
       inactive: !recentAdminAccess,
@@ -59,6 +65,7 @@ function getNoticeRecipients(
     if (!isValidEmail(email)) continue;
 
     recipients.set(email, {
+      userId: user.id,
       email,
       name: user.name || company.name,
       inactive: !user.sessions[0] ||
@@ -139,6 +146,7 @@ async function sendNoticeOnce({
 
   await sendSubscriptionNoticeEmail({
     to: recipient.email,
+    userId: recipient.userId ?? undefined,
     customerName: recipient.name,
     companyName: company.name,
     planType,
@@ -223,6 +231,7 @@ export async function runSubscriptionLifecycle(now = new Date()) {
       users: {
         where: { role: { in: ["ADMIN", "CASHIER"] }, isActive: true },
         select: {
+          id: true,
           name: true,
           email: true,
           sessions: {

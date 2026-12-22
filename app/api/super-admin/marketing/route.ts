@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { createMarketingUnsubscribeToken, escapeMarketingHtml } from "@/lib/marketing";
+import { createMarketingUnsubscribeKey, escapeMarketingHtml } from "@/lib/marketing";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { isValidEmail } from "@/lib/email";
 import { resend } from "@/lib/resend";
@@ -181,10 +181,10 @@ export async function POST(request: Request) {
     }
 
     for (const [batchIndex, batch] of batches.entries()) {
-      const emails = batch.map((recipient) => {
-        const token = createMarketingUnsubscribeToken(recipient.id);
+      const emails = await Promise.all(batch.map(async (recipient) => {
+        const unsubscribeKey = await createMarketingUnsubscribeKey(recipient.id);
         const unsubscribeUrl = new URL(
-          `/api/marketing/unsubscribe?token=${encodeURIComponent(token)}`,
+          `/marketing/unsubscribe/${encodeURIComponent(unsubscribeKey)}`,
           origin,
         ).toString();
         const safeUnsubscribeUrl = escapeMarketingHtml(unsubscribeUrl);
@@ -198,10 +198,9 @@ export async function POST(request: Request) {
           html: `<div style="max-width:600px;margin:0 auto;padding:28px;font-family:Arial,sans-serif;line-height:1.6;color:#1f2937"><h2 style="color:#176b4d">${escapedSubject}</h2><p>Exmo(a). ${escapeMarketingHtml(recipient.name)},</p><p>${escapedMessage}</p><hr style="border:0;border-top:1px solid #e5e7eb;margin:28px 0 16px"><p style="font-size:13px;color:#64748b">Esta mensagem foi enviada pela AquaFlow. <a href="${safeUnsubscribeUrl}" style="color:#176b4d">Cancelar a subscrição</a>.</p></div>`,
           headers: {
             "List-Unsubscribe": `<${unsubscribeUrl}>`,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
           },
         };
-      });
+      }));
 
       const result = await resend.batch.send(emails, {
         idempotencyKey: `${body.campaignId}-${batchIndex}`,

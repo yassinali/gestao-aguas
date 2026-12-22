@@ -1,4 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/prisma";
 
 export type MarketingDraft = {
   subject: string;
@@ -43,6 +45,18 @@ export function verifyMarketingUnsubscribeToken(token: string) {
     timingSafeEqual(supplied, expected)
     ? userId
     : null;
+}
+
+export async function createMarketingUnsubscribeKey(userId: string) {
+  const key = await prisma.marketingUnsubscribeKey.create({
+    data: {
+      id: randomUUID(),
+      userId,
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    },
+    select: { id: true },
+  });
+  return key.id;
 }
 
 export function escapeMarketingHtml(value: string) {

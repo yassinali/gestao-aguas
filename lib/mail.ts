@@ -1,4 +1,5 @@
 import { resend } from "./resend";
+import { createMarketingUnsubscribeKey } from "./marketing";
 
 interface SendOtpParams {
   to: string;
@@ -159,17 +160,23 @@ export async function sendPasswordResetEmail({
 interface SendWelcomeEmailParams {
   to: string;
   recipientName: string;
+  userId: string;
 }
 
 export async function sendWelcomeEmail({
   to,
   recipientName,
+  userId,
 }: SendWelcomeEmailParams) {
   const from =
     process.env.RESEND_FROM_EMAIL ?? "AquaFlow <noreply@mail.aquaflowmz.space>";
   const safeRecipientName = escapeHtml(recipientName);
   const onboardingUrl = escapeHtml(getAppUrl("/onboarding"));
   const siteUrl = escapeHtml(getAppUrl("/"));
+  const unsubscribeKey = await createMarketingUnsubscribeKey(userId);
+  const unsubscribeUrl = escapeHtml(
+    getAppUrl(`/marketing/unsubscribe/${unsubscribeKey}`),
+  );
 
   const { data, error } = await resend.emails.send({
     from,
@@ -207,9 +214,13 @@ export async function sendWelcomeEmail({
         <p style="font-size: 12px; color: #94a3b8;">
           Site oficial: <a href="${siteUrl}" style="color: #64748b;">https://www.aquaflowmz.space</a>
         </p>
+        <p style="font-size: 11px; color: #94a3b8;">
+          Recebeu esta mensagem porque o consentimento para e-mails informativos está activo.
+          <a href="${unsubscribeUrl}" style="color: #64748b;">Cancelar e-mails de marketing</a>.
+        </p>
       </div>
     `,
-    text: `Faltam poucos passos para começar.\n\nExmo(a). ${recipientName}, a conta foi criada com sucesso. Conclua a configuração da empresa para preparar os dados gerais, preços, regras de facturação e pagamentos: ${getAppUrl("/onboarding")}.\n\nApós a configuração, será possível registar clientes, contadores e leituras, emitir facturas e acompanhar cobranças.${emailFooterText(true)}`,
+    text: `Faltam poucos passos para começar.\n\nExmo(a). ${recipientName}, a conta foi criada com sucesso. Conclua a configuração da empresa para preparar os dados gerais, preços, regras de facturação e pagamentos: ${getAppUrl("/onboarding")}.\n\nApós a configuração, será possível registar clientes, contadores e leituras, emitir facturas e acompanhar cobranças.\n\nCancelar e-mails de marketing: ${getAppUrl(`/marketing/unsubscribe/${unsubscribeKey}`)}.${emailFooterText(true)}`,
   });
 
   if (error) {
@@ -223,12 +234,14 @@ interface SendOnboardingCompletedEmailParams {
   to: string;
   recipientName: string;
   companyName: string;
+  userId: string;
 }
 
 export async function sendOnboardingCompletedEmail({
   to,
   recipientName,
   companyName,
+  userId,
 }: SendOnboardingCompletedEmailParams) {
   const from =
     process.env.RESEND_FROM_EMAIL ?? "AquaFlow <noreply@mail.aquaflowmz.space>";
@@ -236,6 +249,10 @@ export async function sendOnboardingCompletedEmail({
   const safeCompanyName = escapeHtml(companyName);
   const dashboardUrl = escapeHtml(getAppUrl("/dashboard"));
   const siteUrl = escapeHtml(getAppUrl("/"));
+  const unsubscribeKey = await createMarketingUnsubscribeKey(userId);
+  const unsubscribeUrl = escapeHtml(
+    getAppUrl(`/marketing/unsubscribe/${unsubscribeKey}`),
+  );
 
   const { data, error } = await resend.emails.send({
     from,
@@ -268,9 +285,13 @@ export async function sendOnboardingCompletedEmail({
         <p style="font-size: 12px; color: #94a3b8;">
           Site oficial: <a href="${siteUrl}" style="color: #64748b;">https://www.aquaflowmz.space</a>
         </p>
+        <p style="font-size: 11px; color: #94a3b8;">
+          Recebeu esta mensagem porque o consentimento para e-mails informativos está activo.
+          <a href="${unsubscribeUrl}" style="color: #64748b;">Cancelar e-mails de marketing</a>.
+        </p>
       </div>
     `,
-    text: `Configuração concluída — ${companyName} está pronta para operar.\n\nExmo(a). ${recipientName}, os dados iniciais foram guardados. Próximos passos: registar clientes e contratos, cadastrar contadores, introduzir leituras, emitir e reconciliar facturas e acompanhar relatórios.\n\nAceda ao painel principal: ${getAppUrl("/dashboard")}.${emailFooterText(true)}`,
+    text: `Configuração concluída — ${companyName} está pronta para operar.\n\nExmo(a). ${recipientName}, os dados iniciais foram guardados. Próximos passos: registar clientes e contratos, cadastrar contadores, introduzir leituras, emitir e reconciliar facturas e acompanhar relatórios.\n\nAceda ao painel principal: ${getAppUrl("/dashboard")}.\n\nCancelar e-mails de marketing: ${getAppUrl(`/marketing/unsubscribe/${unsubscribeKey}`)}.${emailFooterText(true)}`,
   });
 
   if (error) {
@@ -353,6 +374,7 @@ export async function sendInvoiceEmail({
 
 interface SendSubscriptionNoticeParams {
   to: string;
+  userId?: string;
   customerName: string;
   companyName: string;
   planType: "trial" | "paid";
@@ -372,6 +394,7 @@ interface SendSubscriptionNoticeParams {
 
 export async function sendSubscriptionNoticeEmail({
   to,
+  userId,
   customerName,
   companyName,
   planType,
@@ -389,6 +412,13 @@ export async function sendSubscriptionNoticeEmail({
   const safeCustomerName = escapeHtml(customerName);
   const safeCompanyName = escapeHtml(companyName);
   const safeSignInUrl = escapeHtml(getAppUrl());
+  const unsubscribeKey = userId
+    ? await createMarketingUnsubscribeKey(userId)
+    : null;
+  const unsubscribeUrl = unsubscribeKey
+    ? getAppUrl(`/marketing/unsubscribe/${unsubscribeKey}`)
+    : null;
+  const safeUnsubscribeUrl = unsubscribeUrl ? escapeHtml(unsubscribeUrl) : null;
   if (stage === "REMAINING_25_PERCENT" && !feedbackToken) {
     throw new Error("O convite para deixar opinião não foi criado.");
   }
@@ -477,6 +507,7 @@ export async function sendSubscriptionNoticeEmail({
           </p>
           ${emailFooterHtml()}
           <p style="font-size: 12px; color: #94a3b8;">Recebeu esta mensagem porque este endereço está registado na plataforma AquaFlow e associado à conta da sua empresa.</p>
+          ${safeUnsubscribeUrl ? `<p style="font-size: 11px; color: #94a3b8;">Recebeu esta mensagem porque o consentimento para e-mails informativos está activo. <a href="${safeUnsubscribeUrl}" style="color: #64748b;">Cancelar e-mails de marketing</a>.</p>` : ""}
         </div>
       </div>
     `,
@@ -491,6 +522,9 @@ export async function sendSubscriptionNoticeEmail({
       deletionWarning,
       `Aceder à AquaFlow: ${getAppUrl()}`,
       `Recebeu esta mensagem porque este endereço está registado na plataforma AquaFlow e associado à conta da sua empresa.`,
+      ...(unsubscribeUrl
+        ? [`Cancelar e-mails de marketing: ${unsubscribeUrl}`]
+        : []),
       emailFooterText(),
     ].join("\n\n"),
   }, { idempotencyKey });

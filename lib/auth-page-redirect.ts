@@ -8,7 +8,7 @@ export async function redirectSignedInUser() {
   if (!session) return;
 
   if (isSuperAdminEmail(session.user.email)) {
-    redirect("/dashboard/tickets");
+    redirect("/dashboard/companies");
   }
   redirect(session.user.companyId ? "/dashboard" : "/onboarding");
 }

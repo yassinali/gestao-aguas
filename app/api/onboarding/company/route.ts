@@ -763,6 +763,7 @@ export async function PUT(request: Request) {
         const recipient = await prisma.user.findUnique({
           where: { id: session.user.id },
           select: {
+            id: true,
             name: true,
             email: true,
           },
@@ -789,6 +790,7 @@ export async function PUT(request: Request) {
                 to: recipient.email,
                 recipientName: recipient.name,
                 companyName: completion.name,
+                userId: recipient.id,
               });
             } catch (emailError) {
               await prisma.company.updateMany({
