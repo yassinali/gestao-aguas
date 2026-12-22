@@ -154,6 +154,13 @@ export default function OnboardingPage() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [companyEmailVerified, setCompanyEmailVerified] = useState(false);
+  const [companyEmailVerificationToken, setCompanyEmailVerificationToken] =
+    useState("");
+  const [companyEmailOtpStage, setCompanyEmailOtpStage] = useState(false);
+  const [companyEmailOtp, setCompanyEmailOtp] = useState("");
+  const [isSendingCompanyEmailOtp, setIsSendingCompanyEmailOtp] =
+    useState(false);
 
   useEffect(() => {
     let active = true;
@@ -321,6 +328,9 @@ export default function OnboardingPage() {
       if (!isValidMozambiquePhone(values.phone)) {
         return MOZAMBIQUE_PHONE_ERROR;
       }
+      if (!companyEmailVerified || !companyEmailVerificationToken) {
+        return "Confirme o e-mail da empresa com o código OTP antes de continuar.";
+      }
       return "";
     }
 
@@ -404,6 +414,73 @@ export default function OnboardingPage() {
     return "";
   };
 
+  async function sendCompanyEmailOtp() {
+    setError("");
+    if (!isValidEmail(values.email)) {
+      setError("Introduza um endereço de e-mail válido para a empresa.");
+      return;
+    }
+
+    setIsSendingCompanyEmailOtp(true);
+    try {
+      const response = await fetch("/api/onboarding/company-email/otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: values.email }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível enviar o código.");
+      }
+      setCompanyEmailOtp("");
+      setCompanyEmailOtpStage(true);
+    } catch (sendError) {
+      setError(
+        sendError instanceof Error
+          ? sendError.message
+          : "Não foi possível enviar o código.",
+      );
+    } finally {
+      setIsSendingCompanyEmailOtp(false);
+    }
+  }
+
+  async function verifyCompanyEmailOtp() {
+    setError("");
+    if (!/^\d{6}$/.test(companyEmailOtp)) {
+      setError("Introduza o código OTP de 6 dígitos.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/onboarding/company-email/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: values.email,
+          otp: companyEmailOtp,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Não foi possível verificar o e-mail.");
+      }
+      setCompanyEmailVerified(true);
+      setCompanyEmailVerificationToken(result.ticket);
+      setCompanyEmailOtpStage(false);
+      setCompanyEmailOtp("");
+    } catch (verifyError) {
+      setError(
+        verifyError instanceof Error
+          ? verifyError.message
+          : "Não foi possível verificar o e-mail.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleSaveStep(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -427,6 +504,7 @@ export default function OnboardingPage() {
         province: values.province,
         logo: values.logo,
         referralCode: values.referralCode,
+        companyEmailVerificationToken,
       };
     } else if (step === "pricing") {
       stepData = {
@@ -584,10 +662,18 @@ export default function OnboardingPage() {
                               : undefined
                         }
                         onChange={(event) =>
-                          setValues((previous) => ({
-                            ...previous,
-                            [field.name]: event.target.value,
-                          }))
+                          {
+                            setValues((previous) => ({
+                              ...previous,
+                              [field.name]: event.target.value,
+                            }));
+                            if (field.name === "email") {
+                              setCompanyEmailVerified(false);
+                              setCompanyEmailVerificationToken("");
+                              setCompanyEmailOtpStage(false);
+                              setCompanyEmailOtp("");
+                            }
+                          }
                         }
                         disabled={isSaving}
                       />
@@ -611,6 +697,71 @@ export default function OnboardingPage() {
                       />
                     </div>
                   )}
+                </div>
+                <div className="rounded-md border bg-neutral-50 p-4">
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="font-medium">Verificação do e-mail da empresa</h3>
+                      <p className="text-xs text-neutral-medium">
+                        Confirme este endereço antes de guardar os dados gerais.
+                      </p>
+                    </div>
+                    {!companyEmailVerified ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={sendCompanyEmailOtp}
+                          disabled={
+                            isSaving ||
+                            isSendingCompanyEmailOtp ||
+                            !isValidEmail(values.email)
+                          }
+                        >
+                          {isSendingCompanyEmailOtp
+                            ? "A enviar código..."
+                            : companyEmailOtpStage
+                              ? "Enviar novo código"
+                              : "Enviar código OTP"}
+                        </Button>
+                        {companyEmailOtpStage && (
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                            <div className="space-y-2">
+                              <Label htmlFor="companyEmailOtp">
+                                Código de 6 dígitos
+                              </Label>
+                              <Input
+                                id="companyEmailOtp"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={6}
+                                value={companyEmailOtp}
+                                onChange={(event) =>
+                                  setCompanyEmailOtp(
+                                    event.target.value.replace(/\D/g, ""),
+                                  )
+                                }
+                                disabled={isSaving}
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={verifyCompanyEmailOtp}
+                              disabled={isSaving || companyEmailOtp.length !== 6}
+                            >
+                              Confirmar e-mail
+                            </Button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-sm font-medium text-green-700">
+                        E-mail da empresa confirmado.
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div className="space-y-2 border-t pt-4">
                   <Label htmlFor="logo">Logótipo da empresa (opcional)</Label>

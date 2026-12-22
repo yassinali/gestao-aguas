@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateReferralCode } from "@/lib/referral-code";
@@ -94,6 +95,32 @@ function getNumber(data: Record<string, unknown>, key: string) {
   return Number.isFinite(number) ? number : null;
 }
 
+function hashValue(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function verifyCompanyEmailTicket(
+  userId: string,
+  email: string,
+  ticket: unknown,
+) {
+  if (typeof ticket !== "string" || ticket.trim() === "") return false;
+
+  const verification = await prisma.verification.findFirst({
+    where: {
+      identifier: `company-email-verified:${userId}`,
+      expiresAt: { gt: new Date() },
+    },
+  });
+  if (!verification) return false;
+
+  const [ticketHash, verifiedEmail] = verification.value.split(":");
+  return (
+    verifiedEmail?.toLowerCase() === email.toLowerCase() &&
+    ticketHash === hashValue(ticket)
+  );
+}
+
 function validateStep(
   step: OnboardingStep,
   data: Record<string, unknown>,
@@ -126,6 +153,15 @@ function validateStep(
     }
     if (!isValidMozambiquePhone(values.phone)) {
       return { success: false, error: MOZAMBIQUE_PHONE_ERROR };
+    }
+    if (
+      typeof data.companyEmailVerificationToken !== "string" ||
+      data.companyEmailVerificationToken.trim() === ""
+    ) {
+      return {
+        success: false,
+        error: "Confirme o e-mail da empresa com o código OTP antes de continuar.",
+      };
     }
     if (values.logo !== null) {
       const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(values.logo);
@@ -437,11 +473,30 @@ export async function POST(request: Request) {
       city: getString(body, "city"),
       province: getString(body, "province"),
       logo: typeof body.logo === "string" && body.logo ? body.logo : null,
+      companyEmailVerificationToken:
+        typeof body.companyEmailVerificationToken === "string"
+          ? body.companyEmailVerificationToken
+          : "",
     };
     const validation = validateStep("general", generalData);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
+    const companyEmailVerified = await verifyCompanyEmailTicket(
+      session.user.id,
+      generalData.email,
+      generalData.companyEmailVerificationToken,
+    );
+    if (!companyEmailVerified) {
+      return NextResponse.json(
+        {
+          error: "Confirme o e-mail da empresa com o código OTP antes de continuar.",
+        },
+        { status: 400 },
+      );
+    }
+    const { companyEmailVerificationToken: _verificationToken, ...companyData } =
+      generalData;
     const duplicateCompany = await prisma.company.findFirst({
       where: { email: { equals: generalData.email, mode: "insensitive" } },
       select: { id: true },
@@ -489,7 +544,7 @@ export async function POST(request: Request) {
       const planPriceMzn = await claimSignupPlanPrice(transaction, new Date());
       const newCompany = await transaction.company.create({
         data: {
-          ...generalData,
+          ...companyData,
           trialEndsAt,
           planPriceMzn,
           referralCode: generateReferralCode(),
@@ -585,6 +640,21 @@ export async function PUT(request: Request) {
     const validation = validateStep(step, stepData);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+    if (step === "general") {
+      const companyEmailVerified = await verifyCompanyEmailTicket(
+        session.user.id,
+        getString(stepData, "email"),
+        stepData.companyEmailVerificationToken,
+      );
+      if (!companyEmailVerified) {
+        return NextResponse.json(
+          {
+            error: "Confirme o e-mail da empresa com o código OTP antes de continuar.",
+          },
+          { status: 400 },
+        );
+      }
     }
 
     const user = await prisma.user.findUnique({
