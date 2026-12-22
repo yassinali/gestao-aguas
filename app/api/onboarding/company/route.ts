@@ -18,6 +18,7 @@ import {
   isValidMozambiquePhone,
   isValidMozambiqueTaxId,
 } from "@/lib/mozambique-contact";
+import { normalizeBankAccounts, normalizePaymentNumbers } from "@/lib/company-payment-details";
 
 type OnboardingStep = "general" | "pricing" | "billing" | "payments";
 
@@ -30,6 +31,7 @@ type StepUpdateData =
       address: string;
       city: string;
       province: string;
+      logo: string | null;
     }
   | {
       minimumCharge: Prisma.Decimal;
@@ -39,8 +41,13 @@ type StepUpdateData =
   | {
       enableEstimatedInvoices: boolean;
       billingDay: number;
+      billingDueDay: number | null;
+      billingDueNextMonth: boolean;
       estimatedInvoiceSampleSize: number;
       lateFeePercentage: Prisma.Decimal;
+      cutNoticeMinOverdueDays: number;
+      cutNoticeMinimumDebt: Prisma.Decimal | null;
+      cutOrderDelayDays: number;
     }
   | {
       acceptCash: boolean;
@@ -54,6 +61,8 @@ type StepUpdateData =
       bankAccounts: { bankName: string; bankAccount: string; bankCode: string }[];
       emolaNumbers: string[];
       mpesaNumbers: string[];
+      emolaNumber: string | null;
+      mpesaNumber: string | null;
     };
 
 const stepIndexes: Record<OnboardingStep, number> = {
@@ -99,6 +108,7 @@ function validateStep(
       address: getString(data, "address"),
       city: getString(data, "city"),
       province: getString(data, "province"),
+      logo: typeof data.logo === "string" && data.logo ? data.logo : null,
     };
 
     if (Object.values(values).some((value) => !value)) {
@@ -115,6 +125,16 @@ function validateStep(
     }
     if (!isValidMozambiquePhone(values.phone)) {
       return { success: false, error: MOZAMBIQUE_PHONE_ERROR };
+    }
+    if (values.logo !== null) {
+      const match = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(values.logo);
+      if (!match) {
+        return { success: false, error: "Carregue um logótipo PNG, JPG ou WebP válido." };
+      }
+      const decoded = Buffer.from(match[1], "base64");
+      if (decoded.length === 0 || decoded.length > 1024 * 1024) {
+        return { success: false, error: "O logótipo deve ter no máximo 1 MB." };
+      }
     }
 
     return { success: true, data: values };
@@ -151,11 +171,24 @@ function validateStep(
 
   if (step === "billing") {
     const billingDay = getNumber(data, "billingDay");
+    const billingDueDay =
+      data.billingDueDay === null || data.billingDueDay === "" || data.billingDueDay === undefined
+        ? null
+        : getNumber(data, "billingDueDay");
+    const billingDueNextMonth = data.billingDueNextMonth;
     const estimatedInvoiceSampleSize = getNumber(
       data,
       "estimatedInvoiceSampleSize",
     );
     const lateFeePercentage = getNumber(data, "lateFeePercentage");
+    const cutNoticeMinOverdueDays = getNumber(data, "cutNoticeMinOverdueDays");
+    const cutNoticeMinimumDebt =
+      data.cutNoticeMinimumDebt === null ||
+      data.cutNoticeMinimumDebt === "" ||
+      data.cutNoticeMinimumDebt === undefined
+        ? null
+        : getNumber(data, "cutNoticeMinimumDebt");
+    const cutOrderDelayDays = getNumber(data, "cutOrderDelayDays");
     const enableEstimatedInvoices = data.enableEstimatedInvoices;
 
     if (
@@ -164,11 +197,27 @@ function validateStep(
       !Number.isInteger(billingDay) ||
       billingDay < 1 ||
       billingDay > 28 ||
+      (billingDueDay !== null &&
+        (!Number.isInteger(billingDueDay) ||
+          billingDueDay < 1 ||
+          billingDueDay > 28 ||
+          billingDueDay === billingDay)) ||
+      typeof billingDueNextMonth !== "boolean" ||
       estimatedInvoiceSampleSize === null ||
       ![3, 4].includes(estimatedInvoiceSampleSize) ||
       lateFeePercentage === null ||
       lateFeePercentage < 0 ||
-      lateFeePercentage > 100
+      lateFeePercentage > 100 ||
+      cutNoticeMinOverdueDays === null ||
+      !Number.isInteger(cutNoticeMinOverdueDays) ||
+      cutNoticeMinOverdueDays < 1 ||
+      cutNoticeMinOverdueDays > 365 ||
+      (cutNoticeMinimumDebt !== null &&
+        (cutNoticeMinimumDebt < 0 || !Number.isFinite(cutNoticeMinimumDebt))) ||
+      cutOrderDelayDays === null ||
+      !Number.isInteger(cutOrderDelayDays) ||
+      cutOrderDelayDays < 1 ||
+      cutOrderDelayDays > 365
     ) {
       return {
         success: false,
@@ -181,8 +230,19 @@ function validateStep(
       data: {
         enableEstimatedInvoices,
         billingDay,
+        billingDueDay,
+        billingDueNextMonth:
+          billingDueDay !== null &&
+          billingDueDay > billingDay &&
+          billingDueNextMonth === true,
         estimatedInvoiceSampleSize,
         lateFeePercentage: new Prisma.Decimal(lateFeePercentage),
+        cutNoticeMinOverdueDays,
+        cutNoticeMinimumDebt:
+          cutNoticeMinimumDebt === null
+            ? null
+            : new Prisma.Decimal(cutNoticeMinimumDebt),
+        cutOrderDelayDays,
       },
     };
   }
@@ -214,13 +274,35 @@ function validateStep(
     };
   }
 
-  const bankName = getString(data, "bankName");
-  const bankAccount = getString(data, "bankAccount");
-  const bankCode = getString(data, "bankCode");
-  if (values.acceptBankTransfer && (!bankName || !bankAccount)) {
+  const bankAccounts = values.acceptBankTransfer
+    ? normalizeBankAccounts(data.bankAccounts)
+    : [];
+  if (
+    values.acceptBankTransfer &&
+    (bankAccounts.length === 0 ||
+      bankAccounts.some((account) => !account.bankName || !account.bankAccount))
+  ) {
     return {
       success: false,
       error: "Indique o nome do banco e o número da conta para aceitar transferências.",
+    };
+  }
+  const emolaNumbers = values.acceptEmola
+    ? normalizePaymentNumbers(data.emolaNumbers)
+    : [];
+  if (values.acceptEmola && emolaNumbers.length === 0) {
+    return {
+      success: false,
+      error: "Indique o número de telefone para pagamentos por E-Mola.",
+    };
+  }
+  const mpesaNumbers = values.acceptMpesa
+    ? normalizePaymentNumbers(data.mpesaNumbers)
+    : [];
+  if (values.acceptMpesa && mpesaNumbers.length === 0) {
+    return {
+      success: false,
+      error: "Indique o número de telefone para pagamentos por M-Pesa.",
     };
   }
 
@@ -228,14 +310,14 @@ function validateStep(
     success: true,
     data: {
       ...values,
-      bankName: values.acceptBankTransfer ? bankName : null,
-      bankAccount: values.acceptBankTransfer ? bankAccount : null,
-      bankCode: values.acceptBankTransfer ? bankCode || null : null,
-      bankAccounts: values.acceptBankTransfer
-        ? [{ bankName, bankAccount, bankCode: bankCode || "" }]
-        : [],
-      emolaNumbers: [],
-      mpesaNumbers: [],
+      bankName: bankAccounts[0]?.bankName || null,
+      bankAccount: bankAccounts[0]?.bankAccount || null,
+      bankCode: bankAccounts[0]?.bankCode || null,
+      bankAccounts,
+      emolaNumbers,
+      mpesaNumbers,
+      emolaNumber: emolaNumbers[0] || null,
+      mpesaNumber: mpesaNumbers[0] || null,
     },
   };
 }
@@ -275,13 +357,19 @@ export async function GET(request: Request) {
         address: true,
         city: true,
         province: true,
+        logo: true,
         minimumCharge: true,
         minimumCubicMeters: true,
         pricePerCubicMeter: true,
         enableEstimatedInvoices: true,
         billingDay: true,
+        billingDueDay: true,
+        billingDueNextMonth: true,
         estimatedInvoiceSampleSize: true,
         lateFeePercentage: true,
+        cutNoticeMinOverdueDays: true,
+        cutNoticeMinimumDebt: true,
+        cutOrderDelayDays: true,
         acceptCash: true,
         acceptCard: true,
         acceptBankTransfer: true,
@@ -290,6 +378,8 @@ export async function GET(request: Request) {
         bankName: true,
         bankAccount: true,
         bankCode: true,
+        emolaNumber: true,
+        mpesaNumber: true,
         bankAccounts: true,
         emolaNumbers: true,
         mpesaNumbers: true,
@@ -345,6 +435,7 @@ export async function POST(request: Request) {
       address: getString(body, "address"),
       city: getString(body, "city"),
       province: getString(body, "province"),
+      logo: typeof body.logo === "string" && body.logo ? body.logo : null,
     };
     const validation = validateStep("general", generalData);
     if (!validation.success) {
@@ -559,6 +650,9 @@ export async function PUT(request: Request) {
         where: { id: companyId },
         data: {
           ...validation.data,
+          ...(step === "billing"
+            ? { cutNoticeSettingsCompletedAt: new Date() }
+            : {}),
           settingsOnboardingStep: savedStep,
           settingsOnboardingCompleted,
         },

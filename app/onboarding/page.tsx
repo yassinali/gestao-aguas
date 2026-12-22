@@ -28,13 +28,19 @@ type StringField =
   | "city"
   | "province"
   | "referralCode"
+  | "logo"
   | "minimumCharge"
   | "minimumCubicMeters"
   | "pricePerCubicMeter"
   | "enableEstimatedInvoices"
   | "billingDay"
+  | "billingDueDay"
+  | "billingDueNextMonth"
   | "estimatedInvoiceSampleSize"
   | "lateFeePercentage"
+  | "cutNoticeMinOverdueDays"
+  | "cutNoticeMinimumDebt"
+  | "cutOrderDelayDays"
   | "bankName"
   | "bankAccount"
   | "bankCode";
@@ -47,7 +53,11 @@ type PaymentField =
   | "acceptMpesa";
 
 type OnboardingValues = Record<StringField, string> &
-  Record<PaymentField, boolean>;
+  Record<PaymentField, boolean> & {
+    bankAccounts: { bankName: string; bankAccount: string; bankCode: string }[];
+    emolaNumbers: string[];
+    mpesaNumbers: string[];
+  };
 
 const initialValues: OnboardingValues = {
   name: "",
@@ -58,13 +68,19 @@ const initialValues: OnboardingValues = {
   city: "",
   province: "",
   referralCode: "",
+  logo: "",
   minimumCharge: "",
   minimumCubicMeters: "",
   pricePerCubicMeter: "",
   enableEstimatedInvoices: "",
   billingDay: "",
+  billingDueDay: "",
+  billingDueNextMonth: "false",
   estimatedInvoiceSampleSize: "",
   lateFeePercentage: "",
+  cutNoticeMinOverdueDays: "60",
+  cutNoticeMinimumDebt: "",
+  cutOrderDelayDays: "30",
   acceptCash: false,
   acceptCard: false,
   acceptBankTransfer: false,
@@ -73,6 +89,9 @@ const initialValues: OnboardingValues = {
   bankName: "",
   bankAccount: "",
   bankCode: "",
+  bankAccounts: [],
+  emolaNumbers: [],
+  mpesaNumbers: [],
 };
 
 const steps = [
@@ -185,6 +204,7 @@ export default function OnboardingPage() {
                   address: company.address ?? "",
                   city: company.city ?? "",
                   province: company.province ?? "",
+                  logo: company.logo ?? "",
                 }
               : {}),
             ...(savedSteps >= 2
@@ -198,10 +218,25 @@ export default function OnboardingPage() {
               ? {
                   enableEstimatedInvoices: String(company.enableEstimatedInvoices),
                   billingDay: String(company.billingDay ?? ""),
+                  billingDueDay:
+                    company.billingDueDay === null ||
+                    company.billingDueDay === undefined
+                      ? ""
+                      : String(company.billingDueDay),
+                  billingDueNextMonth: String(company.billingDueNextMonth === true),
                   estimatedInvoiceSampleSize: String(
                     company.estimatedInvoiceSampleSize ?? "",
                   ),
                   lateFeePercentage: String(company.lateFeePercentage ?? ""),
+                  cutNoticeMinOverdueDays: String(
+                    company.cutNoticeMinOverdueDays ?? 60,
+                  ),
+                  cutNoticeMinimumDebt:
+                    company.cutNoticeMinimumDebt === null ||
+                    company.cutNoticeMinimumDebt === undefined
+                      ? ""
+                      : String(company.cutNoticeMinimumDebt),
+                  cutOrderDelayDays: String(company.cutOrderDelayDays ?? 30),
                 }
               : {}),
             ...(savedSteps >= 4
@@ -214,6 +249,35 @@ export default function OnboardingPage() {
                   bankName: company.bankName ?? "",
                   bankAccount: company.bankAccount ?? "",
                   bankCode: company.bankCode ?? "",
+                  bankAccounts: Array.isArray(company.bankAccounts) &&
+                  company.bankAccounts.length > 0
+                    ? company.bankAccounts
+                        .map((account: Record<string, unknown>) => ({
+                          bankName: String(account.bankName ?? ""),
+                          bankAccount: String(account.bankAccount ?? ""),
+                          bankCode: String(account.bankCode ?? ""),
+                        }))
+                        .filter((account: { bankName: string; bankAccount: string; bankCode: string }) =>
+                          account.bankName || account.bankAccount || account.bankCode,
+                        )
+                    : company.acceptBankTransfer &&
+                        (company.bankName || company.bankAccount || company.bankCode)
+                      ? [{
+                          bankName: company.bankName ?? "",
+                          bankAccount: company.bankAccount ?? "",
+                          bankCode: company.bankCode ?? "",
+                        }]
+                      : [],
+                  emolaNumbers: Array.isArray(company.emolaNumbers)
+                    ? company.emolaNumbers.map(String).filter(Boolean)
+                    : company.emolaNumber
+                      ? [company.emolaNumber]
+                      : [],
+                  mpesaNumbers: Array.isArray(company.mpesaNumbers)
+                    ? company.mpesaNumbers.map(String).filter(Boolean)
+                    : company.mpesaNumber
+                      ? [company.mpesaNumber]
+                      : [],
                 }
               : {}),
           });
@@ -286,17 +350,38 @@ export default function OnboardingPage() {
 
     if (currentStep === 2) {
       const billingDay = Number(values.billingDay);
+      const billingDueDay =
+        values.billingDueDay.trim() === "" ? null : Number(values.billingDueDay);
       const sampleSize = Number(values.estimatedInvoiceSampleSize);
       const lateFee = Number(values.lateFeePercentage);
+      const cutNoticeDays = Number(values.cutNoticeMinOverdueDays);
+      const cutMinimumDebt =
+        values.cutNoticeMinimumDebt.trim() === ""
+          ? null
+          : Number(values.cutNoticeMinimumDebt);
+      const cutOrderDays = Number(values.cutOrderDelayDays);
       if (
         !["true", "false"].includes(values.enableEstimatedInvoices) ||
         !Number.isInteger(billingDay) ||
         billingDay < 1 ||
         billingDay > 28 ||
+        (billingDueDay !== null &&
+          (!Number.isInteger(billingDueDay) ||
+            billingDueDay < 1 ||
+            billingDueDay > 28 ||
+            billingDueDay === billingDay)) ||
         ![3, 4].includes(sampleSize) ||
         values.estimatedInvoiceSampleSize.trim() === "" ||
         !isNonNegativeNumber(values.lateFeePercentage) ||
-        lateFee > 100
+        lateFee > 100 ||
+        !Number.isInteger(cutNoticeDays) ||
+        cutNoticeDays < 1 ||
+        cutNoticeDays > 365 ||
+        (cutMinimumDebt !== null &&
+          (!Number.isFinite(cutMinimumDebt) || cutMinimumDebt < 0)) ||
+        !Number.isInteger(cutOrderDays) ||
+        cutOrderDays < 1 ||
+        cutOrderDays > 365
       ) {
         return "Preencha todos os dados de facturação com valores válidos.";
       }
@@ -306,11 +391,27 @@ export default function OnboardingPage() {
     if (!paymentMethods.some((method) => values[method.name])) {
       return "Seleccione pelo menos um método de pagamento.";
     }
+    if (values.acceptBankTransfer) {
+      if (
+        values.bankAccounts.length === 0 ||
+        values.bankAccounts.some(
+          (account) => !account.bankName.trim() || !account.bankAccount.trim(),
+        )
+      ) {
+        return "Indique o nome do banco e o número da conta para aceitar transferências.";
+      }
+    }
     if (
-      values.acceptBankTransfer &&
-      (!values.bankName.trim() || !values.bankAccount.trim())
+      values.acceptEmola &&
+      values.emolaNumbers.filter((number) => number.trim()).length === 0
     ) {
-      return "Indique o nome do banco e o número da conta para aceitar transferências.";
+      return "Indique o número de telefone para pagamentos por E-Mola.";
+    }
+    if (
+      values.acceptMpesa &&
+      values.mpesaNumbers.filter((number) => number.trim()).length === 0
+    ) {
+      return "Indique o número de telefone para pagamentos por M-Pesa.";
     }
     return "";
   };
@@ -336,6 +437,7 @@ export default function OnboardingPage() {
         address: values.address,
         city: values.city,
         province: values.province,
+        logo: values.logo,
         referralCode: values.referralCode,
       };
     } else if (step === "pricing") {
@@ -348,8 +450,13 @@ export default function OnboardingPage() {
       stepData = {
         enableEstimatedInvoices: values.enableEstimatedInvoices === "true",
         billingDay: values.billingDay,
+        billingDueDay: values.billingDueDay || null,
+        billingDueNextMonth: values.billingDueNextMonth === "true",
         estimatedInvoiceSampleSize: values.estimatedInvoiceSampleSize,
         lateFeePercentage: values.lateFeePercentage,
+        cutNoticeMinOverdueDays: values.cutNoticeMinOverdueDays,
+        cutNoticeMinimumDebt: values.cutNoticeMinimumDebt || null,
+        cutOrderDelayDays: values.cutOrderDelayDays,
       };
     } else {
       stepData = {
@@ -361,6 +468,9 @@ export default function OnboardingPage() {
         bankName: values.bankName,
         bankAccount: values.bankAccount,
         bankCode: values.bankCode,
+        bankAccounts: values.bankAccounts,
+        emolaNumbers: values.emolaNumbers,
+        mpesaNumbers: values.mpesaNumbers,
       };
     }
 
@@ -514,6 +624,54 @@ export default function OnboardingPage() {
                     </div>
                   )}
                 </div>
+                <div className="space-y-2 border-t pt-4">
+                  <Label htmlFor="logo">Logótipo da empresa (opcional)</Label>
+                  {values.logo && (
+                    <img
+                      src={values.logo}
+                      alt="Pré-visualização do logótipo"
+                      className="max-h-24 max-w-48 rounded border object-contain p-2"
+                    />
+                  )}
+                  <Input
+                    id="logo"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={isSaving}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      if (file.size > 1024 * 1024) {
+                        setError("O logótipo deve ter no máximo 1 MB.");
+                        return;
+                      }
+                      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+                        setError("Use um ficheiro PNG, JPG ou WebP.");
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const result = reader.result;
+                        if (typeof result === "string") {
+                          setValues((previous) => ({ ...previous, logo: result }));
+                          setError("");
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                  {values.logo && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setValues((previous) => ({ ...previous, logo: "" }))}
+                    >
+                      Remover logótipo
+                    </Button>
+                  )}
+                </div>
               </section>
             )}
 
@@ -603,6 +761,90 @@ export default function OnboardingPage() {
                     </div>
                   ))}
                 </div>
+                <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="billingDueDay">Data limite mensal (dia, opcional)</Label>
+                    <Input
+                      id="billingDueDay"
+                      type="number"
+                      min="1"
+                      max="28"
+                      value={values.billingDueDay}
+                      onChange={(event) =>
+                        setValues((previous) => ({ ...previous, billingDueDay: event.target.value }))
+                      }
+                      disabled={isSaving}
+                    />
+                  </div>
+                  {values.billingDueDay && Number(values.billingDueDay) > Number(values.billingDay) && (
+                    <label className="flex items-center gap-2 pt-7 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={values.billingDueNextMonth === "true"}
+                        onChange={(event) =>
+                          setValues((previous) => ({
+                            ...previous,
+                            billingDueNextMonth: String(event.target.checked),
+                          }))
+                        }
+                        disabled={isSaving}
+                        className="h-4 w-4"
+                      />
+                      A data limite é no mês seguinte
+                    </label>
+                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="cutNoticeMinOverdueDays">Dias antes do aviso de corte *</Label>
+                    <Input
+                      id="cutNoticeMinOverdueDays"
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={values.cutNoticeMinOverdueDays}
+                      onChange={(event) =>
+                        setValues((previous) => ({
+                          ...previous,
+                          cutNoticeMinOverdueDays: event.target.value,
+                        }))
+                      }
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="cutOrderDelayDays">Dias após o aviso para o corte *</Label>
+                    <Input
+                      id="cutOrderDelayDays"
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={values.cutOrderDelayDays}
+                      onChange={(event) =>
+                        setValues((previous) => ({
+                          ...previous,
+                          cutOrderDelayDays: event.target.value,
+                        }))
+                      }
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="cutNoticeMinimumDebt">Dívida mínima para aviso (MT, opcional)</Label>
+                    <Input
+                      id="cutNoticeMinimumDebt"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={values.cutNoticeMinimumDebt}
+                      onChange={(event) =>
+                        setValues((previous) => ({
+                          ...previous,
+                          cutNoticeMinimumDebt: event.target.value,
+                        }))
+                      }
+                      disabled={isSaving}
+                    />
+                  </div>
+                </div>
               </section>
             )}
 
@@ -643,51 +885,153 @@ export default function OnboardingPage() {
                   ))}
                 </div>
                 {values.acceptBankTransfer && (
-                  <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="bankName">Nome do banco *</Label>
-                      <Input
-                        id="bankName"
-                        required
-                        value={values.bankName}
-                        onChange={(event) =>
+                  <div className="space-y-3 border-t pt-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold">Contas bancárias</h3>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
                           setValues((previous) => ({
                             ...previous,
-                            bankName: event.target.value,
+                            bankAccounts: [
+                              ...previous.bankAccounts,
+                              { bankName: "", bankAccount: "", bankCode: "" },
+                            ],
                           }))
                         }
                         disabled={isSaving}
-                      />
+                      >
+                        Adicionar conta
+                      </Button>
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="bankAccount">Número de conta *</Label>
-                      <Input
-                        id="bankAccount"
-                        required
-                        value={values.bankAccount}
-                        onChange={(event) =>
+                    {values.bankAccounts.map((account, index) => (
+                      <div key={index} className="grid gap-3 rounded-md border p-3 sm:grid-cols-3">
+                        <Input
+                          aria-label={`Nome do banco ${index + 1}`}
+                          placeholder="Nome do banco"
+                          value={account.bankName}
+                          onChange={(event) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              bankAccounts: previous.bankAccounts.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, bankName: event.target.value } : item,
+                              ),
+                            }))
+                          }
+                          disabled={isSaving}
+                        />
+                        <Input
+                          aria-label={`Número da conta ${index + 1}`}
+                          placeholder="Número da conta"
+                          value={account.bankAccount}
+                          onChange={(event) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              bankAccounts: previous.bankAccounts.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, bankAccount: event.target.value } : item,
+                              ),
+                            }))
+                          }
+                          disabled={isSaving}
+                        />
+                        <div className="flex gap-2">
+                          <Input
+                            aria-label={`Código do banco ${index + 1}`}
+                            placeholder="Código (opcional)"
+                            value={account.bankCode}
+                            onChange={(event) =>
+                              setValues((previous) => ({
+                                ...previous,
+                                bankAccounts: previous.bankAccounts.map((item, itemIndex) =>
+                                  itemIndex === index ? { ...item, bankCode: event.target.value } : item,
+                                ),
+                              }))
+                            }
+                            disabled={isSaving}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setValues((previous) => ({
+                                ...previous,
+                                bankAccounts: previous.bankAccounts.filter((_, itemIndex) => itemIndex !== index),
+                              }))
+                            }
+                            disabled={isSaving}
+                          >
+                            Remover
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {values.acceptEmola && (
+                  <div className="space-y-2 border-t pt-4">
+                    <Label>Números E-Mola</Label>
+                    {values.emolaNumbers.map((number, index) => (
+                      <div key={index} className="flex gap-2">
+                        <Input
+                          type="tel"
+                          value={number}
+                          placeholder="+258 84 123 4567"
+                          onChange={(event) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              emolaNumbers: previous.emolaNumbers.map((item, itemIndex) =>
+                                itemIndex === index ? event.target.value : item,
+                              ),
+                            }))
+                          }
+                          disabled={isSaving}
+                        />
+                        <Button type="button" variant="outline" onClick={() =>
                           setValues((previous) => ({
                             ...previous,
-                            bankAccount: event.target.value,
+                            emolaNumbers: previous.emolaNumbers.filter((_, itemIndex) => itemIndex !== index),
                           }))
-                        }
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div className="space-y-2 sm:col-span-2">
-                      <Label htmlFor="bankCode">Código do banco (opcional)</Label>
-                      <Input
-                        id="bankCode"
-                        value={values.bankCode}
-                        onChange={(event) =>
+                        } disabled={isSaving}>Remover</Button>
+                      </div>
+                    ))}
+                    <Button type="button" variant="outline" size="sm" onClick={() =>
+                      setValues((previous) => ({ ...previous, emolaNumbers: [...previous.emolaNumbers, ""] }))
+                    } disabled={isSaving}>Adicionar número E-Mola</Button>
+                  </div>
+                )}
+                {values.acceptMpesa && (
+                  <div className="space-y-2 border-t pt-4">
+                    <Label>Números M-Pesa</Label>
+                    {values.mpesaNumbers.map((number, index) => (
+                      <div key={index} className="flex gap-2">
+                        <Input
+                          type="tel"
+                          value={number}
+                          placeholder="+258 84 123 4567"
+                          onChange={(event) =>
+                            setValues((previous) => ({
+                              ...previous,
+                              mpesaNumbers: previous.mpesaNumbers.map((item, itemIndex) =>
+                                itemIndex === index ? event.target.value : item,
+                              ),
+                            }))
+                          }
+                          disabled={isSaving}
+                        />
+                        <Button type="button" variant="outline" onClick={() =>
                           setValues((previous) => ({
                             ...previous,
-                            bankCode: event.target.value,
+                            mpesaNumbers: previous.mpesaNumbers.filter((_, itemIndex) => itemIndex !== index),
                           }))
-                        }
-                        disabled={isSaving}
-                      />
-                    </div>
+                        } disabled={isSaving}>Remover</Button>
+                      </div>
+                    ))}
+                    <Button type="button" variant="outline" size="sm" onClick={() =>
+                      setValues((previous) => ({ ...previous, mpesaNumbers: [...previous.mpesaNumbers, ""] }))
+                    } disabled={isSaving}>Adicionar número M-Pesa</Button>
                   </div>
                 )}
               </section>
