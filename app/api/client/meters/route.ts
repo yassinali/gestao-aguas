@@ -9,7 +9,7 @@ export async function GET(request: Request) {
       headers: request.headers,
     })
 
-    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN"]))  {
+    if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN","CASHIER"]))  {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
