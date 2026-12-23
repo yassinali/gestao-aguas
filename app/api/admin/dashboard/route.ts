@@ -47,6 +47,9 @@ function getStatusCount(
 export async function GET(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: request.headers });
+
+    console.log("Session:", session);
+    console.log("User role:", session?.user?.role);
     if (!session || !hasCompanyRoleAccess(session.user, ["ADMIN", "CASHIER"])) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
