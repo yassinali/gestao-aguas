@@ -64,7 +64,7 @@ export default function MyMetersPage() {
   }, [])
 
   useEffect(() => {
-    if (!userId || userRole !== "ADMIN") return;
+    if (!userId) return;
     let active = true;
     setIsLoading(true)
     const fetchMeters = async () => {

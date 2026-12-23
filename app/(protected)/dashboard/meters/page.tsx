@@ -109,7 +109,6 @@ export default function MetersPage() {
     try {
       const response = await fetch("/api/admin/meters");
       const data = await response.json();
-      console.log("Fetched meters:", data.meters);
       if (!response.ok) {
         throw new Error(data.error || "Não foi possível carregar os contadores.");
       }
@@ -141,8 +140,7 @@ export default function MetersPage() {
   }, []);
 
   useEffect(() => {
-    // if (!userId || userRole !== "ADMIN") return;
-     if (!userId) return;
+    if (!userId || userRole !== "ADMIN") return;
     void fetchMeters();
   }, [companyId, fetchMeters, userId, userRole]);
 
